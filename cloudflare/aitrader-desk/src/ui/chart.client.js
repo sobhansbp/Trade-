@@ -2,7 +2,7 @@
 // Supports Candlesticks, EMA20/50/200, Bollinger Bands, Volume, RSI(14),
 // Wheel Zoom, Drag Pan, Crosshair HUD, Trade Entry/Exit Markers, SL/TP1/TP2 Boxes & Focus-on-Trade.
 
-function initAiTraderChart() {
+(function () {
   function calcEma(arr, p) {
     const out = new Array(arr.length).fill(NaN);
     const k = 2 / (p + 1);
@@ -531,6 +531,4 @@ function initAiTraderChart() {
   }
 
   window.AiTraderChart = FinancialChart;
-}
-
-export const CHART_JS = `(${initAiTraderChart.toString()})();`;
+})();

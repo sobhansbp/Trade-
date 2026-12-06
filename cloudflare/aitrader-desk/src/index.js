@@ -27,8 +27,8 @@ import {
   runGlobalWatchdog,
 } from "./legacy-desk.js";
 import { STYLES_CSS } from "./ui/styles.js";
-import { CHART_JS } from "./ui/chart.js";
-import { APP_JS } from "./ui/app.js";
+import CHART_JS from "./ui/chart.client.js";
+import APP_JS from "./ui/app.client.js";
 
 const SEC_HEADERS = {
   "x-frame-options": "DENY",
@@ -60,6 +60,18 @@ async function readJson(request) {
   }
 }
 
+function computeAssetVer() {
+  const s = `${STYLES_CSS.length}:${CHART_JS.length}:${APP_JS.length}`;
+  let h = 2166136261;
+  for (const ch of [STYLES_CSS, CHART_JS, APP_JS]) {
+    for (let i = 0; i < ch.length; i += Math.max(1, Math.floor(ch.length / 256))) {
+      h = Math.imul(h ^ ch.charCodeAt(i), 16777619) >>> 0;
+    }
+  }
+  return `${s.replace(/:/g, "_")}_${h.toString(36)}`;
+}
+const ASSET_VER = computeAssetVer();
+
 function appShellHtml() {
   return `<!doctype html>
 <html lang="fa" dir="rtl">
@@ -67,12 +79,12 @@ function appShellHtml() {
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>پلتفرم معاملاتی عماد · آزمایشگاه هوشمند استراتژی</title>
-  <link rel="stylesheet" href="/assets/styles.css">
+  <link rel="stylesheet" href="/assets/styles.css?v=${ASSET_VER}">
 </head>
 <body>
   <div id="app"></div>
-  <script defer src="/assets/chart.js"></script>
-  <script defer src="/assets/app.js"></script>
+  <script defer src="/assets/chart.js?v=${ASSET_VER}"></script>
+  <script defer src="/assets/app.js?v=${ASSET_VER}"></script>
 </body>
 </html>`;
 }
@@ -103,19 +115,20 @@ export default {
     if (path === "/fonts/vazirmatn.woff2") return fontResponse();
     if (path === "/health") return new Response("ok", { headers: SEC_HEADERS });
 
+    const assetCc = url.searchParams.get("v") === ASSET_VER ? "public, max-age=31536000, immutable" : "no-cache, must-revalidate";
     if (path === "/assets/styles.css" && method === "GET") {
       return new Response(STYLES_CSS, {
-        headers: { "content-type": "text/css; charset=utf-8", "cache-control": "public, max-age=3600", ...SEC_HEADERS },
+        headers: { "content-type": "text/css; charset=utf-8", "cache-control": assetCc, ...SEC_HEADERS },
       });
     }
     if (path === "/assets/chart.js" && method === "GET") {
       return new Response(CHART_JS, {
-        headers: { "content-type": "application/javascript; charset=utf-8", "cache-control": "public, max-age=3600", ...SEC_HEADERS },
+        headers: { "content-type": "application/javascript; charset=utf-8", "cache-control": assetCc, ...SEC_HEADERS },
       });
     }
     if (path === "/assets/app.js" && method === "GET") {
       return new Response(APP_JS, {
-        headers: { "content-type": "application/javascript; charset=utf-8", "cache-control": "public, max-age=3600", ...SEC_HEADERS },
+        headers: { "content-type": "application/javascript; charset=utf-8", "cache-control": assetCc, ...SEC_HEADERS },
       });
     }
     if ((path === "/" || path === "/index.html") && method === "GET") {

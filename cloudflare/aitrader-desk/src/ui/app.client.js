@@ -1,7 +1,7 @@
 // Frontend Application for Multi-User AI Trading Strategy Lab & Live Desk
 // Security: zero innerHTML on user/external content; all DOM built safely via textContent.
 
-function initAiTraderApp() {
+(function () {
   const root = document.getElementById("app");
   const state = {
     user: null,
@@ -1345,6 +1345,4 @@ function initAiTraderApp() {
   }
 
   bootstrap();
-}
-
-export const APP_JS = `(${initAiTraderApp.toString()})();`;
+})();

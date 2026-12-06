@@ -6,6 +6,11 @@ compatibility_date = "2026-10-01"
 workers_dev = true
 observability = { enabled = true, head_sampling_rate = 1 }
 
+[[rules]]
+type = "Text"
+globs = ["**/*.client.js"]
+fallthrough = true
+
 # Single cron slot every 5 minutes: evaluates active user live paper runs & hourly (:35-:39) global watchdog
 [triggers]
 crons = ["*/5 * * * *"]

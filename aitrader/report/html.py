@@ -374,7 +374,7 @@ def build_dashboard(items: list[dict], findings: list[tuple[str, str]], standalo
     body = f"""
 <title>میز معاملاتی یورو و طلا</title>
 <style>
-@font-face{{font-family:"Vazirmatn";src:url("https://aitrader-desk.sobhan13851121.workers.dev/fonts/vazirmatn.woff2") format("woff2");font-weight:100 900;font-display:swap}}
+@font-face{{font-family:"Vazirmatn";src:url("https://aitrader-desk.sobhan123451234.workers.dev/fonts/vazirmatn.woff2") format("woff2");font-weight:100 900;font-display:swap}}
 {CSS}</style>
 <script src="{PLOTLY_CDN}"></script>
 <div class="wrap" dir="rtl" lang="fa">

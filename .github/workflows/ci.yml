@@ -27,7 +27,9 @@ jobs:
         with:
           node-version: "22"
 
-      - name: Check Cloudflare Worker JS syntax
+      - name: Check Cloudflare Worker JS syntax & unit tests
         run: |
-          node --check cloudflare/aitrader-desk/src/font.js
-          node --check cloudflare/aitrader-desk/src/index.js
+          for f in cloudflare/aitrader-desk/src/*.js cloudflare/aitrader-desk/src/ui/*.js; do
+            node --check "$f"
+          done
+          node cloudflare/aitrader-desk/test_engine.mjs

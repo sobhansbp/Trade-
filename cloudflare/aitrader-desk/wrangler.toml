@@ -2,16 +2,17 @@
 # GitHub Actions bot. Trading logic stays in Python on GitHub Actions; this Worker only reads
 # the journal files the bot commits to the public repository.
 #
-#   cd cloudflare/aitrader-desk && npx wrangler@4.139.0 deploy
+#   cd cloudflare/aitrader-desk && npx wrangler deploy
 #   secrets: TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID, GROQ_API_KEY, TG_WEBHOOK_SECRET
-#            (npx wrangler@4.139.0 secret put NAME)
+#   optional secret: GH_TRIGGER_TOKEN (PAT with actions:write on sobhansbp/Trade- to auto-dispatch missed hourly crons)
 name = "aitrader-desk"
 main = "src/index.js"
-compatibility_date = "2026-09-01"
+compatibility_date = "2026-10-01"
 workers_dev = true
+observability = { enabled = true, head_sampling_rate = 1 }
 
 [triggers]
-crons = ["37 * * * *"]    # watchdog: alert when the hourly bot stops updating its journal
+crons = ["37 * * * *"]    # hourly: dispatch missed GH cron cycles (if GH_TRIGGER_TOKEN set) + watchdog alert
 
 [[kv_namespaces]]
 binding = "KV"
@@ -20,7 +21,10 @@ id = "d92a4a16702a4460901f5e7f33c57120"
 [vars]
 REPO_RAW = "https://raw.githubusercontent.com/sobhansbp/Trade-/ccr-131f7ec0-kdgwmt"
 REPO_URL = "https://github.com/sobhansbp/Trade-/tree/ccr-131f7ec0-kdgwmt"
+REPO_SLUG = "sobhansbp/Trade-"
+REPO_BRANCH = "ccr-131f7ec0-kdgwmt"
 GROQ_MODEL = "openai/gpt-oss-120b"
 DASHBOARD_URL = "https://claude.ai/artifact/2o8uiB1HLs2eSpSwzjLe8U"   # full research dashboard (private to the owner)
 STALE_MINUTES = "150"
+DISPATCH_AFTER_MINUTES = "75"
 QA_PER_HOUR = "20"

@@ -1,0 +1,176 @@
+{
+ "updated": "2026-12-06T20:11:39+00:00",
+ "strategy_version": "2.1",
+ "market_open": false,
+ "symbols": {},
+ "veto_audit": {
+  "total_vetoes": 9,
+  "settled": 9,
+  "saved_losses": 3,
+  "missed_wins": 6,
+  "net_r_saved": -3.76,
+  "accuracy": 0.333,
+  "items": [
+   {
+    "time_utc": "2026-10-12 01:00:00+00:00",
+    "symbol": "EURUSD",
+    "side": "SHORT",
+    "entry_ref": 1.12183,
+    "settled": true,
+    "would_r": 1.75,
+    "saved_loss": false,
+    "reason": "target",
+    "exit_time": "2026-10-12 09:00:00+00:00"
+   },
+   {
+    "time_utc": "2026-10-29 00:00:00+00:00",
+    "symbol": "EURUSD",
+    "side": "SHORT",
+    "entry_ref": 1.11433,
+    "settled": true,
+    "would_r": 0.51,
+    "saved_loss": false,
+    "reason": "breakeven",
+    "exit_time": "2026-10-29 14:00:00+00:00"
+   },
+   {
+    "time_utc": "2026-11-13 06:00:00+00:00",
+    "symbol": "EURUSD",
+    "side": "SHORT",
+    "entry_ref": 1.10595,
+    "settled": true,
+    "would_r": 1.75,
+    "saved_loss": false,
+    "reason": "target",
+    "exit_time": "2026-11-13 12:00:00+00:00"
+   },
+   {
+    "time_utc": "2026-11-18 11:00:00+00:00",
+    "symbol": "EURUSD",
+    "side": "SHORT",
+    "entry_ref": 1.09709,
+    "settled": true,
+    "would_r": -1.02,
+    "saved_loss": true,
+    "reason": "stop",
+    "exit_time": "2026-11-18 14:00:00+00:00"
+   },
+   {
+    "time_utc": "2026-11-18 20:00:00+00:00",
+    "symbol": "EURUSD",
+    "side": "SHORT",
+    "entry_ref": 1.09757,
+    "settled": true,
+    "would_r": 0.52,
+    "saved_loss": false,
+    "reason": "breakeven",
+    "exit_time": "2026-11-19 07:00:00+00:00"
+   },
+   {
+    "time_utc": "2026-11-24 00:00:00+00:00",
+    "symbol": "EURUSD",
+    "side": "SHORT",
+    "entry_ref": 1.09111,
+    "settled": true,
+    "would_r": -1.01,
+    "saved_loss": true,
+    "reason": "stop",
+    "exit_time": "2026-11-24 09:00:00+00:00"
+   },
+   {
+    "time_utc": "2026-11-24 10:00:00+00:00",
+    "symbol": "XAUUSD",
+    "side": "SHORT",
+    "entry_ref": 3625.2,
+    "settled": true,
+    "would_r": 1.75,
+    "saved_loss": false,
+    "reason": "target",
+    "exit_time": "2026-11-25 14:00:00+00:00"
+   },
+   {
+    "time_utc": "2026-11-26 00:00:00+00:00",
+    "symbol": "EURUSD",
+    "side": "SHORT",
+    "entry_ref": 1.09745,
+    "settled": true,
+    "would_r": 0.52,
+    "saved_loss": false,
+    "reason": "breakeven",
+    "exit_time": "2026-11-26 07:00:00+00:00"
+   },
+   {
+    "time_utc": "2026-12-03 07:00:00+00:00",
+    "symbol": "EURUSD",
+    "side": "SHORT",
+    "entry_ref": 1.0826,
+    "settled": true,
+    "would_r": -1.01,
+    "saved_loss": true,
+    "reason": "stop",
+    "exit_time": "2026-12-03 10:00:00+00:00"
+   }
+  ]
+ },
+ "scorecard": {
+  "overall": 9.34,
+  "sections": [
+   {
+    "key": "data",
+    "title_fa": "لایه داده و بازپخش بدون نگاه به آینده",
+    "score": 9.5,
+    "target": 9.0,
+    "evidence": "حذف کندل ناتمام H1/D1، گارد بازنگری سوئینگ، جایگزین UUP برای DXY، گزارش سلامت خوراک"
+   },
+   {
+    "key": "strategy",
+    "title_fa": "موتور استراتژی و فیلترهای ورود",
+    "score": 9.0,
+    "target": 8.5,
+    "evidence": "فیلتر اجماع ≥۵۰٪، محافظ H4/D1، حد ضرر ۱٫۲–۱٫۸ ATR (PF پرتفوی H1 به ۱٫۲۲ و PSR به ۰٫۹۸۲ رسید)"
+   },
+   {
+    "key": "ml",
+    "title_fa": "یادگیری ماشین و کنترل نشت و نویز",
+    "score": 9.0,
+    "target": 8.5,
+    "evidence": "تک‌نخی قطعی + دروازه مهارت برون‌نمونه (حذف وزن ML وقتی AUC<0.55 یا Brier>0.248)"
+   },
+   {
+    "key": "risk",
+    "title_fa": "مدیریت ریسک و فیلتر رویداد خبری",
+    "score": 9.2,
+    "target": 9.0,
+    "evidence": "تصحیح event_risk روی تقویم ۶ساعته، کاهش هم‌جهتی دلاری در دفتر سوئینگ (×۰٫۸۵) و تاکتیکی، CVaR"
+   },
+   {
+    "key": "ai_desk",
+    "title_fa": "میز هوش مصنوعی و سنجش دقت وتو",
+    "score": 9.5,
+    "target": 9.0,
+    "evidence": "مناظره Bull/Bear با نرده کد + ممیزی خودکار نتیجهٔ تمام وتوها روی کندل‌های واقعی (veto_audit)"
+   },
+   {
+    "key": "automation",
+    "title_fa": "زمان‌بندی ساعتی، تکرارپذیری و CI",
+    "score": 9.5,
+    "target": 9.0,
+    "evidence": "اجرای تست خودکار در ci.yml + راه‌انداز کرون کلودفلر برای workflow_dispatch + هش ورودی SHA-256"
+   },
+   {
+    "key": "worker_ui",
+    "title_fa": "کلودفلر Worker، داشبورد و ربات تلگرام",
+    "score": 9.5,
+    "target": 9.0,
+    "evidence": "فونت خودمیزبان وزیرمتن بدون Google CDN، تم دوگانه، نمودار افت/مناظره/سلامت، دستورهای /ai /risk /health /run"
+   },
+   {
+    "key": "tests",
+    "title_fa": "پوشش تست و اعتبارسنجی عددی",
+    "score": 9.5,
+    "target": 9.0,
+    "evidence": "تست کندل ناقص، بازنگری سوئینگ، مهارت ML، وتو، ریسک خبری کالیبره‌شده و دستورات Worker"
+   }
+  ]
+ }
+}

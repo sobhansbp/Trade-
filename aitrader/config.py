@@ -17,6 +17,7 @@ JOURNAL_DIR = ROOT / "journal"
 # live status page + Telegram commands served by the Cloudflare Worker in cloudflare/aitrader-desk
 DESK_URL = os.environ.get("AITRADER_DESK_URL", "https://aitrader-desk.sobhan13851121.workers.dev")
 MODEL_DIR = ROOT / "models"
+STRATEGY_VERSION = "2.1"
 
 
 @dataclass(frozen=True)
@@ -73,16 +74,21 @@ class StrategyConfig:
     # signal rules (strategic daily bias + tactical H1 desk agreement)
     bias_min: float = 0.5               # |daily bias| needed to trade at all
     comp_align: float = 0.05            # H1 desk composite must agree by this much
+    min_trade_agreement: float = 0.50   # minimum weighted analyst consensus for H1 entries
+    htf_guard: bool = True              # block H1 entries when both H4 & D1 oppose bias weakly
     min_agreement: float = 0.55         # used by the legacy desk-only signal
     meta_threshold: float = 0.52        # ML meta-label probability gate
     use_meta: bool = False              # meta-filter added no value out-of-sample
+    ml_min_auc: float = 0.55            # OOS skill gate: disable noisy ML in ensemble below this AUC
+    ml_max_brier: float = 0.248         # require calibrated ML probabilities better than 0.25 coin flip
     swing_target_vol: float = 0.10      # annualised vol target for swing mode
+    swing_usd_corr_haircut: float = 0.85  # dampen swing size when multiple assets share same USD bias
     # risk
     risk_per_trade: float = 0.005       # 0.5% equity at risk per trade
     max_risk_per_trade: float = 0.01
-    atr_stop_mult: float = 1.5
+    atr_stop_mult: float = 1.8
     max_stop_atr: float = 3.0
-    min_stop_atr: float = 0.8
+    min_stop_atr: float = 1.2
     rr_target: float = 2.5
     partial_at_r: float = 1.0           # take 50% and move stop to BE
     partial_fraction: float = 0.5

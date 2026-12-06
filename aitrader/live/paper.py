@@ -142,17 +142,26 @@ def tactical_step(st: dict, live: dict, bars: pd.DataFrame, decision: str, cfg: 
     return msgs
 
 
-def swing_step(st: dict, sym: str, price: float, bias: float, leverage: float, n_symbols: int) -> list[str]:
+def swing_step(st: dict, sym: str, price: float, bias: float, leverage: float, n_symbols: int,
+               price_time: str | None = None, market_is_open: bool = True,
+               corr_haircut: float = 1.0) -> list[str]:
     """Rebalance the daily swing book to bias x leverage / n_symbols of equity."""
+    from ..strategic import swing_usd_haircut
+
     book = st["swing"]
     inst = INSTRUMENTS[sym]
     pos = book["positions"].get(sym)
     msgs = []
-    if pos:  # mark to market since last price
+    # Guard against phantom P&L when market is closed or a feed silently revises the same closed bar
+    same_bar = bool(pos and price_time and pos.get("price_time") == price_time)
+    if same_bar or (pos and not market_is_open and price_time is not None):
+        return msgs
+    if pos:  # mark to market since last closed price
         pnl = pos["notional"] * (price / pos["price"] - 1)
         book["equity"] += pnl
         book["peak"] = max(book["peak"], book["equity"])
-    target_frac = float(np.clip(bias * leverage / max(1, n_symbols), -3, 3)) if np.isfinite(leverage) else 0.0
+    raw_frac = float(np.clip(bias * leverage / max(1, n_symbols), -3, 3)) if np.isfinite(leverage) else 0.0
+    target_frac = swing_usd_haircut(book["positions"], sym, raw_frac, inst.usd_side, corr_haircut)
     target_notional = target_frac * book["equity"]
     old = pos["notional"] if pos else 0.0
     if abs(target_notional - old) > 0.1 * book["equity"] / max(1, n_symbols) or pos is None:
@@ -161,9 +170,11 @@ def swing_step(st: dict, sym: str, price: float, bias: float, leverage: float, n
         if pos is None or np.sign(target_notional) != np.sign(old):
             msgs.append(f"{sym} swing book -> {target_frac:+.0%} of equity (bias {bias:+.2f})")
         book["positions"][sym] = {"notional": target_notional, "price": price, "frac": target_frac,
-                                  "updated": _now()}
+                                  "price_time": price_time, "updated": _now()}
     else:
         book["positions"][sym]["price"] = price
+        if price_time:
+            book["positions"][sym]["price_time"] = price_time
     return msgs
 
 
@@ -177,7 +188,8 @@ def log_equity(st: dict) -> None:
         w.writerow([_now(), round(t, 2), round(s, 2), round(t + s, 2), ",".join(st["tactical"]["positions"])])
 
 
-def status_markdown(st: dict, lives: dict, news: dict | None, forward: list[dict] | None = None) -> str:
+def status_markdown(st: dict, lives: dict, news: dict | None, forward: list[dict] | None = None,
+                    veto_audit: dict | None = None) -> str:
     init = st["initial"]
     t, s = st["tactical"], st["swing"]
 
@@ -227,7 +239,21 @@ def status_markdown(st: dict, lives: dict, news: dict | None, forward: list[dict
             lines.append(f"| {h['hypothesis']} | {h['symbol']} | {h['n']} | {h['mean_net_bp']:+.2f} | "
                          f"{h['sum_net_bp']:+.1f} | {h['hit']:.0%} | {t} |")
         lines.append("ثبت از ۲۰۲۶-۱۰-۱۲؛ قاعده‌ها پیش از دیدن این داده‌ها ثابت شده‌اند (`aitrader/live/forward.py`).")
+    if veto_audit and veto_audit.get("total_vetoes"):
+        acc_s = f"{veto_audit['accuracy']:.0%}" if veto_audit.get("accuracy") is not None else "–"
+        lines += ["", "## ممیزی وتوهای هوش مصنوعی (AI Veto Audit)", "",
+                  f"- کل وتوها: {veto_audit['total_vetoes']} | مختومه‌شده: {veto_audit['settled']} "
+                  f"| جلوگیری از ضرر: {veto_audit['saved_losses']} | سود از دست‌رفته: {veto_audit['missed_wins']} "
+                  f"| دقت: {acc_s} | جمع R ذخیره‌شده: {veto_audit['net_r_saved']:+.2f}R"]
+    if lives:
+        h_parts = []
+        for sym, L in lives.items():
+            dh = L.get("data_health") or {}
+            ml_tag = f"ML {'فعال' if (L.get('ml_skill') or 0) > 0 else 'خاموش (OOS<0.55)'}"
+            h_parts.append(f"{sym}: {ml_tag}, ماکرو={'OK' if dh.get('macro_ok') else 'WARN'}, همتا={'OK' if dh.get('peer_ok') else 'WARN'}")
+        if h_parts:
+            lines += ["", "## سلامت داده و مدل (`v" + str(next(iter(lives.values())).get("strategy_version", "2.1")) + "`)", "", " · ".join(h_parts)]
     from ..config import DESK_URL
-    lines += ["", f"داشبورد زنده (Cloudflare): {DESK_URL} · ربات تلگرام: /status، /gold، /eurusd و پرسش آزاد",
+    lines += ["", f"داشبورد زنده (Cloudflare): {DESK_URL} · ربات تلگرام: /status، /gold، /eurusd، /ai، /risk و پرسش آزاد",
               "", "> حساب کاغذی است؛ هیچ سفارشی به بروکر ارسال نمی‌شود. نتایج گذشته تضمین آینده نیست."]
     return "\n".join(lines) + "\n"

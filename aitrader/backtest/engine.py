@@ -20,10 +20,16 @@ from ..risk.manager import risk_fraction, simulate_trade
 def signal_mask(f: pd.DataFrame, ens: pd.DataFrame, cfg: StrategyConfig,
                 meta_p: pd.Series | None = None) -> pd.Series:
     """Production rule: trade only in the direction of a strong daily strategic
-    bias, and only while the H1 analyst desk agrees with it."""
+    bias, and only while the H1 analyst desk confirms with sufficient consensus."""
     bias = f["sb_bias"].fillna(0.0)
     side = np.sign(bias)
-    ok = (bias.abs() >= cfg.bias_min) & (ens["composite"] * side > cfg.comp_align)
+    comp_side = ens["composite"] * side
+    ok = (bias.abs() >= cfg.bias_min) & (comp_side > cfg.comp_align)
+    if getattr(cfg, "min_trade_agreement", 0.0) > 0 and "agreement" in ens:
+        ok &= ens["agreement"].fillna(0.0) >= cfg.min_trade_agreement
+    if getattr(cfg, "htf_guard", False) and "h4_ms_trend" in f and "d1_ms_trend" in f:
+        both_against = (f["h4_ms_trend"].fillna(0) * side < 0) & (f["d1_ms_trend"].fillna(0) * side < 0)
+        ok &= ~(both_against & (comp_side < 0.18))
     ok &= ~f["hour"].isin(cfg.avoid_hours_utc)
     if meta_p is not None and cfg.use_meta:
         ok &= meta_p.fillna(0) >= cfg.meta_threshold

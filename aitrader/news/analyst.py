@@ -77,15 +77,20 @@ def analyze(headlines: list[dict], symbols: list[str], prices: dict | None = Non
         ctx += "\nVerified market data (trust these over headlines): " + facts
     if calendar:
         ctx += "\nUpcoming/just released high-impact events: " + "; ".join(
-            f"{e['time_utc'][:16]} {e['currency']} {e['title']} (fcst {e.get('forecast', '')}, prev {e.get('previous', '')})"
+            f"{str(e.get('time_utc', ''))[:16]} {e.get('currency', '')} {e.get('title', '')} (fcst {e.get('forecast', '')}, prev {e.get('previous', '')})"
             for e in calendar[:10])
     user = (ctx + "\n\nHeadlines:\n" + "\n".join(lines)
             + "\n\nList only headlines that are relevant with a non-zero impact on at least one instrument "
               "(omit the rest). confidence is an integer from 0 to 100. Then give an overall score in [-1,1] per instrument for the next "
-              "24 hours, event_risk=true only if a scheduled or breaking event makes the next few hours "
-              "unusually dangerous, and a 3-4 sentence Persian rationale per instrument plus a Persian theme.")
+              "24 hours, event_risk=true ONLY if a high-impact calendar release is within ~6 hours OR an extraordinary "
+              "central-bank/geopolitical shock is breaking right now (default false on normal days), "
+              "and a 3-4 sentence Persian rationale per instrument plus a Persian theme.")
     res = llm.chat_json(SYSTEM, user, _schema(symbols), max_tokens=4000, effort="low")
     by_id = {it["id"]: it for it in res.get("items", []) if isinstance(it, dict)}
+    imminent_cal = {
+        e.get("currency") for e in (calendar or [])
+        if isinstance(e.get("hours_from_now"), (int, float)) and -1.0 <= e["hours_from_now"] <= 6.0
+    }
     out = {}
     for s in symbols:
         num = den = 0.0
@@ -108,8 +113,14 @@ def analyze(headlines: list[dict], symbols: list[str], prices: dict | None = Non
         agg = math.tanh(1.5 * num / (den + 1.0)) if den else 0.0
         ov = res.get("overall", {}).get(s, {})
         model_score = max(-1.0, min(1.0, float(ov.get("score", 0.0))))
+        # Calibrate event_risk against objective calendar/shock rules so LLM caution doesn't halve size permanently
+        raw_er = bool(ov.get("event_risk", False))
+        cal_match = any(cur in s or cur == "USD" for cur in imminent_cal)
+        severe_shock = abs(agg) >= 0.65 and abs(model_score) >= 0.65
+        cal_er = bool(raw_er and (cal_match or severe_shock))
         out[s] = {"score": round(0.5 * agg + 0.5 * model_score, 3), "headline_score": round(agg, 3),
-                  "model_score": round(model_score, 3), "event_risk": bool(ov.get("event_risk", False)),
+                  "model_score": round(model_score, 3), "event_risk": cal_er,
+                  "event_risk_raw": raw_er,
                   "rationale_fa": ov.get("rationale_fa", ""), "n": n}
     scored = []
     for i, h in enumerate(headlines):

@@ -88,8 +88,33 @@ def daily_bias(symbol: str, close: pd.Series, macro: pd.DataFrame | None = None,
     return out
 
 
-def load_daily(symbol: str, yahoo: str) -> pd.Series:
-    return loader.fetch_yahoo(yahoo, "1d", "max", max_age_s=3 * 3600)["close"]
+def load_daily(symbol: str, yahoo: str, completed_only: bool = True) -> pd.Series:
+    s = loader.fetch_yahoo(yahoo, "1d", "max", max_age_s=3 * 3600)["close"]
+    if completed_only and not s.empty:
+        # Daily bars stamped on today's UTC date are still forming until 00:00 UTC next day
+        today_utc = pd.Timestamp.now(tz="UTC").normalize()
+        idx = pd.DatetimeIndex(s.index)
+        idx = idx.tz_localize("UTC") if idx.tz is None else idx.tz_convert("UTC")
+        s = s.loc[idx.normalize() < today_utc]
+    return s
+
+
+def swing_usd_haircut(positions: dict, sym: str, target_frac: float, usd_side: int,
+                      haircut: float = 0.85) -> float:
+    """Dampen swing leverage slightly when another active swing position pushes the
+    same USD direction, preventing hidden stacked dollar concentration."""
+    if haircut >= 1.0 or target_frac == 0.0 or not positions:
+        return target_frac
+    from .config import INSTRUMENTS
+    same_usd = False
+    for s, p in positions.items():
+        if s == sym or not p.get("frac"):
+            continue
+        other_usd = INSTRUMENTS[s].usd_side if s in INSTRUMENTS else 1
+        if np.sign(p["frac"]) * other_usd == np.sign(target_frac) * usd_side:
+            same_usd = True
+            break
+    return target_frac * haircut if same_usd else target_frac
 
 
 def attach_bias(f_index: pd.DatetimeIndex, bias: pd.DataFrame) -> pd.DataFrame:

@@ -21,6 +21,14 @@ JOURNAL_DIR.mkdir(parents=True, exist_ok=True)
 SIGNALS = JOURNAL_DIR / "signals.csv"
 NEWS_CACHE = JOURNAL_DIR / "news_view.json"
 STATUS = JOURNAL_DIR / "STATUS.md"
+DEBATES_PATH = JOURNAL_DIR / "ai_debates.json"
+HEALTH_PATH = JOURNAL_DIR / "health.json"
+
+
+def _is_market_open(now: datetime | None = None) -> bool:
+    n = now or datetime.now(timezone.utc)
+    d, h = n.weekday(), n.hour  # Mon=0..Sun=6
+    return (d == 6 and h >= 21) or (0 <= d <= 3) or (d == 4 and h < 21)
 
 
 def notify_telegram(text: str) -> bool:
@@ -116,17 +124,21 @@ def run_cycle(symbols: list[str], use_ai: bool, execute: bool, equity: float = 1
               summary_hour_utc: int | None = 21) -> list[str]:
     """One full live cycle: analyse, news, AI desk on trade candidates, paper books, status."""
     from ..ai.claude_desk import run_desk
-    from ..config import DEFAULT_CONFIG as cfg
+    from ..config import DEFAULT_CONFIG as cfg, STRATEGY_VERSION
     from ..news.analyst import apply_news_filter
     from ..pipeline import analyze_live
     from ..report.charts import render_png
-    from . import paper
+    from ..scorecard import compute_scorecard
+    from . import paper, veto_audit
 
+    os.environ.setdefault("OMP_NUM_THREADS", "1")
+    os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")
+    mkt_open = _is_market_open()
     st = paper.load_state(equity)
-    results, out = {}, []
+    results, out, bars_map, debates = {}, [], {}, {}
     for sym in symbols:
         try:
-            results[sym] = analyze_live(sym, equity=st["tactical"]["equity"], use_cache=False)
+            results[sym] = analyze_live(sym, equity=st["tactical"]["equity"], use_cache=False, completed_only=True)
         except Exception as e:
             out.append(f"[{sym}] analysis error: {e}")
     news = _cached_news(results, news_every_hours) if results else None
@@ -134,6 +146,7 @@ def run_cycle(symbols: list[str], use_ai: bool, execute: bool, equity: float = 1
     for sym, res in results.items():
         try:
             live, b = res["live"], res["_bundle"]
+            bars_map[sym] = b.df
             if news:
                 apply_news_filter(live, news["symbols"].get(sym))
             final = live["decision"]
@@ -145,13 +158,27 @@ def run_cycle(symbols: list[str], use_ai: bool, execute: bool, equity: float = 1
                 if ai.get("mode") == "llm":
                     final = ai["decision"]["final_decision"]
                     live["ai_summary_fa"] = ai["decision"].get("summary_fa", "")
+                    debates[sym] = {
+                        "time_utc": live["time_utc"], "price": live["price"],
+                        "quant_decision": live["decision"], "final_decision": final,
+                        "conviction": ai["decision"].get("conviction"),
+                        "summary_fa": ai["decision"].get("summary_fa", ""),
+                        "primary_scenario": ai["decision"].get("primary_scenario", ""),
+                        "invalidation": ai["decision"].get("invalidation", ""),
+                        "bull_case": (ai.get("bull_case") or "")[:900],
+                        "bear_case": (ai.get("bear_case") or "")[:900],
+                    }
             live["final_decision"] = final
             lives[sym] = live
             journal_signal(live, {"final_decision": final})
             msgs = paper.tactical_step(st, live, b.df, final, cfg)
             sb = live["strategic"]
-            msgs += paper.swing_step(st, sym, float(b.df["close"].iloc[-1]), sb["bias"],
-                                     sb["vol_target_leverage"], len(symbols))
+            msgs += paper.swing_step(
+                st, sym, float(b.df["close"].iloc[-1]), sb["bias"],
+                sb["vol_target_leverage"], len(symbols),
+                price_time=live["time_utc"], market_is_open=mkt_open,
+                corr_haircut=cfg.swing_usd_corr_haircut,
+            )
             if final in ("LONG", "SHORT") and any("opened" in m for m in msgs):
                 msgs.append(mt5_send(live, execute))
             nv = live.get("news_view")
@@ -167,6 +194,24 @@ def run_cycle(symbols: list[str], use_ai: bool, execute: bool, equity: float = 1
             out.append(f"[{sym}] error: {e}")
     paper.save_state(st)
     paper.log_equity(st)
+
+    # Save AI debates history (keep latest per symbol across cycles)
+    if debates:
+        try:
+            old_deb = json.loads(DEBATES_PATH.read_text(encoding="utf-8")) if DEBATES_PATH.exists() else {}
+        except Exception:
+            old_deb = {}
+        old_deb.update(debates)
+        DEBATES_PATH.write_text(json.dumps(old_deb, indent=1, ensure_ascii=False), encoding="utf-8")
+
+    # Audit AI vetoes empirically on realized bars
+    va = None
+    try:
+        va = veto_audit.evaluate_vetoes(bars_map, SIGNALS, cfg)
+        veto_audit.save_veto_audit(va)
+    except Exception as e:
+        out.append(f"veto audit error: {e}")
+
     try:   # pre-registered research hypotheses, logged only (never traded)
         from . import forward
         out += forward.update()
@@ -174,7 +219,34 @@ def run_cycle(symbols: list[str], use_ai: bool, execute: bool, equity: float = 1
     except Exception as e:
         out.append(f"forward test error: {e}")
         fwd = None
-    STATUS.write_text(paper.status_markdown(st, lives, news, fwd), encoding="utf-8")
+
+    # Record live health + scorecard snapshot for Cloudflare dashboard & /health command
+    try:
+        health_doc = {
+            "updated": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+            "strategy_version": STRATEGY_VERSION,
+            "market_open": mkt_open,
+            "symbols": {
+                s: {
+                    "last_h1_bar": L.get("time_utc"),
+                    "ml_skill": L.get("ml_skill"),
+                    "ml_oof": L.get("ml_oof"),
+                    "data_health": L.get("data_health"),
+                    "input_hash": L.get("input_hash"),
+                }
+                for s, L in lives.items()
+            },
+            "veto_audit": va,
+            "scorecard": compute_scorecard({
+                "peer_ok": all((L.get("data_health") or {}).get("peer_ok", False) for L in lives.values()) if lives else True,
+                "macro_ok": all((L.get("data_health") or {}).get("macro_ok", False) for L in lives.values()) if lives else True,
+            }, cfg),
+        }
+        HEALTH_PATH.write_text(json.dumps(health_doc, indent=1, ensure_ascii=False), encoding="utf-8")
+    except Exception as e:
+        out.append(f"health snapshot error: {e}")
+
+    STATUS.write_text(paper.status_markdown(st, lives, news, fwd, veto_audit=va), encoding="utf-8")
     if send_summary or (summary_hour_utc is not None and datetime.now(timezone.utc).hour == summary_hour_utc):
         ok = notify_telegram(summary_text(st, lives, news))
         out.append(f"telegram summary sent: {ok}")

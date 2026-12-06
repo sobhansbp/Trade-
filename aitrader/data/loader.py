@@ -56,29 +56,50 @@ def normalize_ohlc(df: pd.DataFrame) -> pd.DataFrame:
     return df
 
 
-def fetch_yahoo(ticker: str, interval: str = "1h", period: str | None = None,
-                max_age_s: float = 1800, use_cache: bool = True) -> pd.DataFrame:
-    period = period or _YF_PERIOD.get(interval, "730d")
-    path = _cache_path(f"yf_{ticker}_{interval}_{period}")
-    if use_cache and _fresh(path, max_age_s):
-        df = pd.read_csv(path, index_col=0, parse_dates=True)
-        return normalize_ohlc(df)
-    import yfinance as yf
+def drop_incomplete_bars(df: pd.DataFrame, bar: pd.Timedelta,
+                         now: pd.Timestamp | None = None) -> tuple[pd.DataFrame, int]:
+    """Remove trailing bar(s) that have not yet finished printing (`index + bar > now`).
+    Prevents forming-candle lookahead/repainting and skipped stop checks."""
+    if df.empty:
+        return df, 0
+    ts = now or pd.Timestamp.now(tz="UTC")
+    if df.index.tz is None:
+        ts = ts.tz_localize(None) if ts.tz is not None else ts
+    else:
+        ts = ts.tz_convert(df.index.tz) if ts.tz is not None else ts.tz_localize(df.index.tz)
+    mask = (df.index + bar) <= ts
+    dropped = int((~mask).sum())
+    return df.loc[mask], dropped
 
+
+def fetch_yahoo(ticker: str, interval: str = "1h", period: str | None = None,
+                max_age_s: float = 1800, use_cache: bool = True,
+                fallbacks: tuple[str, ...] = ()) -> pd.DataFrame:
+    period = period or _YF_PERIOD.get(interval, "730d")
+    candidates = (ticker, *fallbacks)
     last_err = None
-    for attempt in range(4):
-        try:
-            df = yf.download(ticker, period=period, interval=interval,
-                             progress=False, auto_adjust=False, threads=False)
-            if df is not None and len(df):
-                df = normalize_ohlc(df)
-                df.to_csv(path)
-                return df
-        except Exception as e:  # network hiccup / rate limit
-            last_err = e
-        time.sleep(2 ** attempt)
-    if path.exists():  # stale cache beats nothing
-        return normalize_ohlc(pd.read_csv(path, index_col=0, parse_dates=True))
+    for idx_c, sym in enumerate(candidates):
+        path = _cache_path(f"yf_{sym}_{interval}_{period}")
+        if use_cache and _fresh(path, max_age_s):
+            df = pd.read_csv(path, index_col=0, parse_dates=True)
+            return normalize_ohlc(df)
+        import yfinance as yf
+
+        # Yahoo may drop intraday history for index tickers like DX-Y.NYB; fail fast to proxy fallback
+        tries = 2 if (idx_c < len(candidates) - 1) else 4
+        for attempt in range(tries):
+            try:
+                df = yf.download(sym, period=period, interval=interval,
+                                 progress=False, auto_adjust=False, threads=False)
+                if df is not None and len(df):
+                    df = normalize_ohlc(df)
+                    df.to_csv(path)
+                    return df
+            except Exception as e:  # network hiccup / rate limit
+                last_err = e
+            time.sleep(2 ** attempt)
+        if path.exists():  # stale cache beats nothing
+            return normalize_ohlc(pd.read_csv(path, index_col=0, parse_dates=True))
     raise RuntimeError(f"could not download {ticker} {interval}: {last_err}")
 
 

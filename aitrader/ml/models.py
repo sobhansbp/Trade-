@@ -28,7 +28,7 @@ from sklearn.metrics import brier_score_loss, roc_auc_score
 
 LGB_PARAMS = dict(n_estimators=350, learning_rate=0.03, num_leaves=15, min_child_samples=80,
                   subsample=0.7, subsample_freq=1, colsample_bytree=0.6, reg_lambda=5.0,
-                  verbose=-1, random_state=7)
+                  verbose=-1, random_state=7, n_jobs=1, deterministic=True, force_col_wise=True)
 
 
 def _model():
@@ -36,6 +36,32 @@ def _model():
         return lgb.LGBMClassifier(**LGB_PARAMS)
     return HistGradientBoostingClassifier(max_iter=300, learning_rate=0.04, max_leaf_nodes=15,
                                           min_samples_leaf=80, l2_regularization=5.0, random_state=7)
+
+
+def oof_skill_weight(reports: dict, min_auc: float = 0.55, max_brier: float = 0.248) -> tuple[float, dict]:
+    """Return an ensemble skill multiplier in [0, 1] strictly from out-of-sample CV metrics.
+    When walk-forward AUC <= min_auc or Brier > max_brier, returns 0.0 so uncalibrated noise
+    never pollutes the desk."""
+    aucs, briers = [], []
+    for rep in (reports or {}).values():
+        s = rep.summary() if hasattr(rep, "summary") else (rep or {})
+        a = s.get("mean_auc")
+        b = s.get("mean_brier")
+        if a is not None and np.isfinite(a):
+            aucs.append(float(a))
+        if b is not None and np.isfinite(b):
+            briers.append(float(b))
+    mean_auc = float(np.mean(aucs)) if aucs else np.nan
+    mean_brier = float(np.mean(briers)) if briers else np.nan
+    info = {"mean_auc": round(mean_auc, 4) if np.isfinite(mean_auc) else None,
+            "mean_brier": round(mean_brier, 4) if np.isfinite(mean_brier) else None}
+    if not np.isfinite(mean_auc) or mean_auc < min_auc:
+        return 0.0, info
+    if np.isfinite(mean_brier) and mean_brier > max_brier:
+        return 0.0, info
+    # smoothly scale from min_auc..0.60 -> 0.5..1.0
+    w = float(np.clip(0.5 + 0.5 * (mean_auc - min_auc) / 0.05, 0.5, 1.0))
+    return w, info
 
 
 @dataclass
@@ -57,9 +83,10 @@ class WFResult:
         if not self.folds:
             return {}
         aucs = [f.auc for f in self.folds if np.isfinite(f.auc)]
+        briers = [f.brier for f in self.folds if np.isfinite(f.brier)]
         return {"folds": len(self.folds), "mean_auc": float(np.mean(aucs)) if aucs else np.nan,
                 "min_auc": float(np.min(aucs)) if aucs else np.nan,
-                "mean_brier": float(np.mean([f.brier for f in self.folds]))}
+                "mean_brier": float(np.mean(briers)) if briers else np.nan}
 
 
 def _fold_bounds(n: int, initial_frac: float, step: int):
@@ -111,7 +138,7 @@ def fit_full(X: pd.DataFrame, y: pd.Series, exit_idx: np.ndarray, mask_train: np
 
 class DirectionModel:
     def __init__(self, cols: list[str]):
-        self.cols = cols
+        self.cols = sorted(cols)
         self.reports: dict = {}
         self.models: dict = {}
 

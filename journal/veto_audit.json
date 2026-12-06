@@ -1,0 +1,109 @@
+{
+ "total_vetoes": 9,
+ "settled": 9,
+ "saved_losses": 3,
+ "missed_wins": 6,
+ "net_r_saved": -3.76,
+ "accuracy": 0.333,
+ "items": [
+  {
+   "time_utc": "2026-10-12 01:00:00+00:00",
+   "symbol": "EURUSD",
+   "side": "SHORT",
+   "entry_ref": 1.12183,
+   "settled": true,
+   "would_r": 1.75,
+   "saved_loss": false,
+   "reason": "target",
+   "exit_time": "2026-10-12 09:00:00+00:00"
+  },
+  {
+   "time_utc": "2026-10-29 00:00:00+00:00",
+   "symbol": "EURUSD",
+   "side": "SHORT",
+   "entry_ref": 1.11433,
+   "settled": true,
+   "would_r": 0.51,
+   "saved_loss": false,
+   "reason": "breakeven",
+   "exit_time": "2026-10-29 14:00:00+00:00"
+  },
+  {
+   "time_utc": "2026-11-13 06:00:00+00:00",
+   "symbol": "EURUSD",
+   "side": "SHORT",
+   "entry_ref": 1.10595,
+   "settled": true,
+   "would_r": 1.75,
+   "saved_loss": false,
+   "reason": "target",
+   "exit_time": "2026-11-13 12:00:00+00:00"
+  },
+  {
+   "time_utc": "2026-11-18 11:00:00+00:00",
+   "symbol": "EURUSD",
+   "side": "SHORT",
+   "entry_ref": 1.09709,
+   "settled": true,
+   "would_r": -1.02,
+   "saved_loss": true,
+   "reason": "stop",
+   "exit_time": "2026-11-18 14:00:00+00:00"
+  },
+  {
+   "time_utc": "2026-11-18 20:00:00+00:00",
+   "symbol": "EURUSD",
+   "side": "SHORT",
+   "entry_ref": 1.09757,
+   "settled": true,
+   "would_r": 0.52,
+   "saved_loss": false,
+   "reason": "breakeven",
+   "exit_time": "2026-11-19 07:00:00+00:00"
+  },
+  {
+   "time_utc": "2026-11-24 00:00:00+00:00",
+   "symbol": "EURUSD",
+   "side": "SHORT",
+   "entry_ref": 1.09111,
+   "settled": true,
+   "would_r": -1.01,
+   "saved_loss": true,
+   "reason": "stop",
+   "exit_time": "2026-11-24 09:00:00+00:00"
+  },
+  {
+   "time_utc": "2026-11-24 10:00:00+00:00",
+   "symbol": "XAUUSD",
+   "side": "SHORT",
+   "entry_ref": 3625.2,
+   "settled": true,
+   "would_r": 1.75,
+   "saved_loss": false,
+   "reason": "target",
+   "exit_time": "2026-11-25 14:00:00+00:00"
+  },
+  {
+   "time_utc": "2026-11-26 00:00:00+00:00",
+   "symbol": "EURUSD",
+   "side": "SHORT",
+   "entry_ref": 1.09745,
+   "settled": true,
+   "would_r": 0.52,
+   "saved_loss": false,
+   "reason": "breakeven",
+   "exit_time": "2026-11-26 07:00:00+00:00"
+  },
+  {
+   "time_utc": "2026-12-03 07:00:00+00:00",
+   "symbol": "EURUSD",
+   "side": "SHORT",
+   "entry_ref": 1.0826,
+   "settled": true,
+   "would_r": -1.01,
+   "saved_loss": true,
+   "reason": "stop",
+   "exit_time": "2026-12-03 10:00:00+00:00"
+  }
+ ]
+}

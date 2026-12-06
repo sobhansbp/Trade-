@@ -160,8 +160,10 @@ def run_desk(live: dict, chart_png: str | None = None) -> dict:
         decision = llm.chat_json(
             SYSTEM, base + "Role: HEAD TRADER + RISK MANAGER. Bull case:\n" + bull + "\n\nBear case:\n" + bear +
             "\n\nWeigh both against the dossier. Rules: you may only choose the quant decision "
-            f"('{live['decision']}') or WAIT; prefer WAIT when evidence conflicts, news is imminent "
-            "or the setup is late. Fill every field. conviction is 0-100. If WAIT, describe the exact "
+            f"('{live['decision']}') or WAIT. The quant signal has ALREADY cleared |daily bias| >= 0.5, "
+            "H1 analyst consensus >= 50%, and the H4/D1 structural guard — do NOT over-veto routine technical counter-arguments. "
+            "Choose WAIT only when a clear severe invalidation exists (e.g. imminent major macro release or immediate spike into extreme HTF opposition). "
+            "Fill every field. conviction is 0-100. If WAIT, describe the exact "
             "conditions/levels that would trigger a trade in the scenario fields and still give the "
             "conditional entry zone/stop/targets for the strategic bias direction. summary_fa must be "
             "fluent Persian (Farsi) for a trader, 4-7 sentences.",

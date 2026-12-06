@@ -55,3 +55,22 @@ def kelly_ceiling(sharpe: float) -> dict:
     g = sharpe ** 2 / 2
     return {"sharpe": sharpe, "max_log_growth_year": g, "max_growth_month": float(np.exp(g / 12) - 1),
             "sharpe_needed_for_10pct_month": float(np.sqrt(2 * 12 * np.log(1.10)))}
+
+
+def tail_risk_summary(daily: pd.Series, confidence: float = 0.95) -> dict:
+    """Historical daily Value-at-Risk and Conditional VaR (Expected Shortfall)."""
+    r = daily.dropna().values.astype(float)
+    if len(r) < 20:
+        return {"n": int(len(r)), "var_95_daily": None, "cvar_95_daily": None, "sortino": None}
+    q = float(np.quantile(r, 1.0 - confidence))
+    tail = r[r <= q]
+    cvar = float(tail.mean()) if len(tail) else q
+    downside = r[r < 0]
+    down_sd = float(np.std(downside)) if len(downside) > 1 else 0.0
+    sortino = float(r.mean() / down_sd * np.sqrt(252)) if down_sd > 0 else None
+    return {
+        "n": int(len(r)),
+        "var_95_daily": round(q, 5),
+        "cvar_95_daily": round(cvar, 5),
+        "sortino": round(sortino, 2) if sortino is not None else None,
+    }

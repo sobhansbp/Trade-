@@ -370,7 +370,7 @@ def regime(f: pd.DataFrame) -> pd.DataFrame:
 
 
 def run_ensemble(f: pd.DataFrame, symbol: str, entry_q: float = 0.85, floor: float = 0.12,
-                 analysts: list[Analyst] | None = None) -> pd.DataFrame:
+                 analysts: list[Analyst] | None = None, ml_skill: float = 1.0) -> pd.DataFrame:
     analysts = analysts or make_analysts(symbol)
     scores = pd.DataFrame({a.name: a.score(f) for a in analysts}, index=f.index).fillna(0.0)
     reg = regime(f)
@@ -378,11 +378,17 @@ def run_ensemble(f: pd.DataFrame, symbol: str, entry_q: float = 0.85, floor: flo
     names = list(scores.columns)
     wt = np.array([W_TREND[n] for n in names])[None, :]
     wr = np.array([W_RANGE[n] for n in names])[None, :]
-    if "ml_score" not in f or f["ml_score"].abs().sum() == 0:
+    if "ml" in names:
         ml_i = names.index("ml")
-        wt = wt.copy()
-        wr = wr.copy()
-        wt[0, ml_i] = wr[0, ml_i] = 0.0
+        if "ml_score" not in f or f["ml_score"].abs().sum() == 0 or ml_skill <= 0:
+            wt = wt.copy()
+            wr = wr.copy()
+            wt[0, ml_i] = wr[0, ml_i] = 0.0
+        elif ml_skill < 1.0:
+            wt = wt.copy()
+            wr = wr.copy()
+            wt[0, ml_i] *= ml_skill
+            wr[0, ml_i] *= ml_skill
     W = ts * wt + (1 - ts) * wr
     S = scores.values
     comp = (W * S).sum(axis=1) / W.sum(axis=1)

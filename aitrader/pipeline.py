@@ -3,22 +3,25 @@ from __future__ import annotations
 
 import warnings
 from dataclasses import dataclass, field
+import hashlib
 
 import numpy as np
 import pandas as pd
 
 from .analysts.ensemble import explain_latest, run_ensemble
 from .backtest.engine import desk_only_signal, performance, run_backtest, signal_mask
-from .config import DEFAULT_CONFIG, INSTRUMENTS, Instrument, StrategyConfig
+from .config import DEFAULT_CONFIG, INSTRUMENTS, STRATEGY_VERSION, Instrument, StrategyConfig
 from .data import loader
 from .features import build_features, ml_columns
 from .indicators.patterns import describe_geometry, harmonic_prz
 from .indicators.structure import sr_levels_at
-from .ml.models import DirectionModel, MetaModel
+from .ml.models import DirectionModel, MetaModel, oof_skill_weight
 from .risk.manager import label_outcomes, position_size, risk_fraction, stop_distances
 from .strategic import LABELS_FA, attach_bias, daily_bias, load_daily
 
 warnings.filterwarnings("ignore")
+
+_PEER_FALLBACKS = {"DX-Y.NYB": ("UUP",)}
 
 
 @dataclass
@@ -36,35 +39,71 @@ class Bundle:
     extras: dict = field(default_factory=dict)
 
 
-def load_inputs(symbol: str, csv: str | None = None, use_cache: bool = True):
+def load_inputs_with_health(symbol: str, csv: str | None = None, use_cache: bool = True,
+                            completed_only: bool = False):
     inst = INSTRUMENTS[symbol]
+    health: dict = {"symbol": symbol, "completed_only": completed_only, "errors": []}
     df = loader.load_instrument(inst, "1h", csv=csv, use_cache=use_cache)
+    dropped_h1 = 0
+    if completed_only and csv is None:
+        df, dropped_h1 = loader.drop_incomplete_bars(df, pd.Timedelta("1h"))
+    health["h1_bars"] = int(len(df))
+    health["dropped_incomplete_h1"] = dropped_h1
+    health["last_h1_bar"] = str(df.index[-1]) if len(df) else None
+
+    peer = None
     try:
-        peer = loader.fetch_yahoo(inst.smt_peer, "1h", use_cache=use_cache)
-    except Exception:
-        peer = None
+        peer = loader.fetch_yahoo(
+            inst.smt_peer, "1h", use_cache=use_cache,
+            fallbacks=_PEER_FALLBACKS.get(inst.smt_peer, ()),
+        )
+        if completed_only:
+            peer, _ = loader.drop_incomplete_bars(peer, pd.Timedelta("1h"))
+        health["peer_ok"] = peer is not None and not peer.empty
+        health["peer_ticker"] = inst.smt_peer
+    except Exception as e:
+        health["peer_ok"] = False
+        health["errors"].append(f"peer({inst.smt_peer}): {e}")
+
+    macro = None
     try:
         macro = loader.load_macro_daily()
-    except Exception:
-        macro = None
+        health["macro_ok"] = macro is not None and not macro.empty
+        health["macro_cols"] = list(macro.columns) if macro is not None else []
+    except Exception as e:
+        health["macro_ok"] = False
+        health["errors"].append(f"macro: {e}")
+
+    cot = None
     try:
         cot = loader.fetch_cot(inst.cot_code)
-    except Exception:
-        cot = None
+        health["cot_ok"] = cot is not None and not cot.empty
+    except Exception as e:
+        health["cot_ok"] = False
+        health["errors"].append(f"cot({inst.cot_code}): {e}")
+
+    return inst, df, peer, macro, cot, health
+
+
+def load_inputs(symbol: str, csv: str | None = None, use_cache: bool = True):
+    inst, df, peer, macro, cot, _ = load_inputs_with_health(symbol, csv, use_cache)
     return inst, df, peer, macro, cot
 
 
 def prepare(symbol: str, cfg: StrategyConfig = DEFAULT_CONFIG, csv: str | None = None,
-            use_cache: bool = True) -> Bundle:
-    inst, df, peer, macro, cot = load_inputs(symbol, csv, use_cache)
+            use_cache: bool = True, completed_only: bool = False) -> Bundle:
+    inst, df, peer, macro, cot, health = load_inputs_with_health(symbol, csv, use_cache, completed_only=completed_only)
     f, state = build_features(df, inst, peer, macro, cot, return_state=True)
-    daily = load_daily(symbol, inst.yahoo)
+    daily = load_daily(symbol, inst.yahoo, completed_only=completed_only)
     bias = daily_bias(symbol, daily, macro, target_vol=cfg.swing_target_vol)
     f = f.join(attach_bias(f.index, bias.drop(columns=["close"])))
     stops = stop_distances(f, cfg)
     labels = label_outcomes(f, stops, inst, cfg)
+    health["daily_bars"] = int(len(daily))
+    health["last_daily_bar"] = str(daily.index[-1]) if len(daily) else None
+    health["bias_components"] = bias.attrs.get("components", [])
     return Bundle(inst, df, f, state, stops, labels,
-                  extras={"daily_bias": bias, "daily_close": daily, "macro": macro})
+                  extras={"daily_bias": bias, "daily_close": daily, "macro": macro, "data_health": health})
 
 
 def research(symbol: str, cfg: StrategyConfig = DEFAULT_CONFIG, csv: str | None = None,
@@ -74,7 +113,8 @@ def research(symbol: str, cfg: StrategyConfig = DEFAULT_CONFIG, csv: str | None 
     cols = ml_columns(f)
     dm = DirectionModel(cols)
     f = f.join(dm.walk_forward(f, b.labels, cfg))
-    ens = run_ensemble(f, symbol)
+    ml_skill, ml_info = oof_skill_weight(dm.reports, cfg.ml_min_auc, cfg.ml_max_brier)
+    ens = run_ensemble(f, symbol, ml_skill=ml_skill)
     mm = MetaModel(cols)
     meta_cfg = StrategyConfig(**{**cfg.__dict__, "wf_initial_frac": min(0.85, cfg.wf_initial_frac + 0.2)})
     if meta:
@@ -82,6 +122,8 @@ def research(symbol: str, cfg: StrategyConfig = DEFAULT_CONFIG, csv: str | None 
     else:   # the meta filter is off in production; skipping it saves most of the time on long histories
         meta_p = pd.Series(np.nan, index=f.index, name="meta_p")
     b.f, b.ens, b.meta_p, b.dir_model, b.meta_model = f, ens, meta_p, dm, mm
+    b.extras["ml_skill"] = ml_skill
+    b.extras["ml_info"] = ml_info
 
     n = len(f)
     ml_start = int(n * cfg.wf_initial_frac)
@@ -193,18 +235,30 @@ def _plan(side: int, row: pd.Series, stop_d: float, inst: Instrument, cfg: Strat
                           f"breakeven, hold rest to TP2 (+{cfg.rr_target}R) or {cfg.time_stop_bars}h time stop"}
 
 
+def _series_hash(df: pd.DataFrame, cfg: StrategyConfig) -> str:
+    tail = df[["open", "high", "low", "close"]].tail(48).round(6)
+    raw = tail.to_csv() + f"|{STRATEGY_VERSION}|{cfg.bias_min}|{cfg.comp_align}|{cfg.min_stop_atr}"
+    return hashlib.sha256(raw.encode()).hexdigest()[:12]
+
+
 def analyze_live(symbol: str, cfg: StrategyConfig = DEFAULT_CONFIG, csv: str | None = None,
-                 equity: float = 10_000.0, use_cache: bool = True) -> dict:
-    res = research(symbol, cfg, csv)
+                 equity: float = 10_000.0, use_cache: bool = True,
+                 completed_only: bool | None = None) -> dict:
+    # In live mode (use_cache=False), strip any forming H1/daily candles by default
+    strip_incomplete = (not use_cache) if completed_only is None else completed_only
+    b0 = prepare(symbol, cfg, csv, use_cache=use_cache, completed_only=strip_incomplete)
+    res = research(symbol, cfg, csv, bundle=b0)
     b: Bundle = res["_bundle"]
     f, ens = b.f, b.ens
+    ml_skill = float(b.extras.get("ml_skill", 0.0))
+    ml_info = b.extras.get("ml_info", {})
     # refresh the most recent predictions with models trained on all completed labels
     cols = b.dir_model.cols
     dm = DirectionModel(cols)
     last = dm.fit_and_predict_last(f, b.labels)
     for c in last.columns:
         f.loc[f.index[-200:], c] = last[c].iloc[-200:]
-    ens = run_ensemble(f, symbol)
+    ens = run_ensemble(f, symbol, ml_skill=ml_skill)
     mm = MetaModel(cols)
     mp_last = mm.fit_and_predict_last(f, ens, b.labels)
     meta_p = b.meta_p.copy()
@@ -217,6 +271,7 @@ def analyze_live(symbol: str, cfg: StrategyConfig = DEFAULT_CONFIG, csv: str | N
     sig = signal_mask(f, ens, cfg, meta_p)
     side = int(sig.iloc[-1])
     comp = float(e["composite"])
+    agree = float(e["agreement"])
     sb = float(row.get("sb_bias", 0.0))
     bias = int(np.sign(sb)) if sb != 0 else (1 if comp > 0 else -1)
 
@@ -253,6 +308,13 @@ def analyze_live(symbol: str, cfg: StrategyConfig = DEFAULT_CONFIG, csv: str | N
             reasons_block.append(f"daily strategic bias {sbias:+.2f} is not strong enough (needs |bias| >= {cfg.bias_min})")
         elif comp * np.sign(sbias) <= cfg.comp_align:
             reasons_block.append(f"H1 desk composite {comp:+.3f} does not confirm the daily bias {sbias:+.2f}")
+        elif getattr(cfg, "min_trade_agreement", 0.0) > 0 and agree < cfg.min_trade_agreement:
+            reasons_block.append(f"H1 analyst consensus {agree:.0%} < {cfg.min_trade_agreement:.0%}")
+        elif getattr(cfg, "htf_guard", False) and (
+            row.get("h4_ms_trend", 0) * np.sign(sbias) < 0 and row.get("d1_ms_trend", 0) * np.sign(sbias) < 0
+            and comp * np.sign(sbias) < 0.18
+        ):
+            reasons_block.append("H4 and D1 market structure both oppose the daily bias")
         if cfg.use_meta and p_meta is not None and p_meta < cfg.meta_threshold:
             reasons_block.append(f"meta-model P(win) {p_meta:.0%} < {cfg.meta_threshold:.0%}")
         if row["hour"] in cfg.avoid_hours_utc:
@@ -328,6 +390,11 @@ def analyze_live(symbol: str, cfg: StrategyConfig = DEFAULT_CONFIG, csv: str | N
         "backtest": res["runs"], "buy_and_hold_return": res["buy_and_hold_return"],
         "ml_reports": {"direction": res["direction_model"], "meta": res["meta_model"]},
         "feature_importance": res["feature_importance"],
+        "strategy_version": STRATEGY_VERSION,
+        "ml_skill": round(ml_skill, 3),
+        "ml_oof": ml_info,
+        "data_health": b.extras.get("data_health", {}),
+        "input_hash": _series_hash(b.df, cfg),
     }
     res["live"] = live
     return res

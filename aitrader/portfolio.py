@@ -8,7 +8,7 @@ import pandas as pd
 from .backtest.engine import combine_portfolio
 from .config import INSTRUMENTS
 from .pipeline import swing_returns
-from .risk.montecarlo import kelly_ceiling, simulate
+from .risk.montecarlo import kelly_ceiling, simulate, tail_risk_summary
 
 
 def _daily_from_trades(port: pd.DataFrame, initial: float = 10_000.0) -> pd.Series:
@@ -57,6 +57,7 @@ def account_view(results: dict) -> dict:
         "mc_haircut": simulate(comb, haircut=0.5).to_dict("records"),
         "kelly": {"backtested": kelly_ceiling(float(comb.mean() / comb.std() * np.sqrt(252))),
                   "conservative": kelly_ceiling(0.9)},
+        "tail_risk": tail_risk_summary(comb),
         "_combined_daily": comb,
     })
     return out

@@ -305,10 +305,16 @@ def _account_section(acc: dict | None) -> str:
             "<th>میانه افت حداکثر</th><th>افت بد (۵٪ بدترین)</th><th>احتمال نصف شدن حساب</th></tr></thead>")
     k = acc["kelly"]
     c, h1, sw = acc["combined"], acc["h1"], acc["swing"]
+    tr = acc.get("tail_risk") or {}
+    tail_html = (
+        f"<p class='muted'>ریسک دنباله‌دار روزانه (VaR 95%): <span class='num'>{tr['var_95_daily']*100:.2f}%</span>"
+        f" · میانگین بدترین ۵٪ روزها (CVaR 95%): <span class='num'>{tr['cvar_95_daily']*100:.2f}%</span>"
+        + (f" · Sortino: <span class='num'>{tr['sortino']}</span>" if tr.get("sortino") is not None else "") + "</p>"
+    ) if tr.get("var_95_daily") is not None else ""
     return f"""
 <section class="desk" id="account"><header><h2>حساب ترکیبی و هدف ۱۰٪ ماهانه</h2>
 <span class="muted num">{_e(acc['window'][0])} → {_e(acc['window'][1])}</span></header>
-<div class="card"><p><b class="bad">هشدار:</b> این بخش بر پایه بک‌تست ۲۰ ماه اخیر (یاهو) است. اعتبارسنجی ۱۶ ساله نشان داد بخش ساعتی ربات در ۲۰۱۴ تا ۲۰۲۶ پس از هزینه سود نداد (ضریب سود ۰٫۹۵ تا ۱٫۰۰) و فقط دفتر سوئینگ روزانه شواهد مثبت بلندمدت دارد (شارپ حدود ۰٫۶۷). پس اعداد زیر خوش‌بینانه‌اند؛ جدول واقع‌بینانه در بخش <a href="#lab">آزمایشگاه پژوهش</a> است.</p></div>
+<div class="card"><p><b class="bad">هشدار:</b> این بخش بر پایه بک‌تست ۲۰ ماه اخیر (یاهو) است. اعتبارسنجی ۱۶ ساله نشان داد بخش ساعتی ربات در ۲۰۱۴ تا ۲۰۲۶ پس از هزینه سود نداد (ضریب سود ۰٫۹۵ تا ۱٫۰۰) و فقط دفتر سوئینگ روزانه شواهد مثبت بلندمدت دارد (شارپ حدود ۰٫۶۷). پس اعداد زیر خوش‌بینانه‌اند؛ جدول واقع‌بینانه در بخش <a href="#lab">آزمایشگاه پژوهش</a> است.</p>{tail_html}</div>
 <div class="grid2">
  <div class="card"><h3>دو استراتژی با هم</h3>
   <div class="scroll"><table><thead><tr><th>بخش</th><th>شارپ</th><th>بازده سالانه</th><th>نوسان</th><th>افت حداکثر</th></tr></thead><tbody>
@@ -367,10 +373,9 @@ def build_dashboard(items: list[dict], findings: list[tuple[str, str]], standalo
     fnd = "".join(f"<div class='card'><b>{_e(t)}</b><p>{_e(d)}</p></div>" for t, d in findings)
     body = f"""
 <title>میز معاملاتی یورو و طلا</title>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Vazirmatn:wght@400;600;800&family=IBM+Plex+Mono:wght@400;600&display=swap">
-<style>{CSS}</style>
+<style>
+@font-face{{font-family:"Vazirmatn";src:url("https://aitrader-desk.sobhan13851121.workers.dev/fonts/vazirmatn.woff2") format("woff2");font-weight:100 900;font-display:swap}}
+{CSS}</style>
 <script src="{PLOTLY_CDN}"></script>
 <div class="wrap" dir="rtl" lang="fa">
   <header class="top">

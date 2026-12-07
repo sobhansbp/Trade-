@@ -27,8 +27,27 @@
     autoRefresh: true,
     busy: {},
     bannerDismissed: false,
-    overlays: { ema20: true, ema50: true, ema200: true, bb: false, rsi: true },
+    chartType: "candles",
+    activeTool: "cross",
+    magnet: true,
+    autoScale: true,
+    chartFullscreen: false,
+    wideChart: false,
+    indMenuOpen: false,
+    notePrompt: null,
+    overlays: { ema9: false, ema20: true, ema50: true, ema200: true, bb: false, vwap: false, don: false, vol: true, rsi: true, macd: false },
   };
+
+  function loadDrawings(sym) {
+    try {
+      const raw = localStorage.getItem(`aitrader_drawings_${sym}`);
+      const arr = raw ? JSON.parse(raw) : [];
+      return Array.isArray(arr) ? arr : [];
+    } catch { return []; }
+  }
+  function saveDrawings(sym, list) {
+    try { localStorage.setItem(`aitrader_drawings_${sym}`, JSON.stringify((list || []).slice(-80))); } catch {}
+  }
 
   let chartInst = null;
   let refreshTimer = null;
@@ -136,6 +155,15 @@
     }
     render();
     startAutoRefresh();
+    window.addEventListener("keydown", (e) => {
+      if (e.key === "Escape" && (state.chartFullscreen || state.indMenuOpen || state.notePrompt)) {
+        state.chartFullscreen = false;
+        state.indMenuOpen = false;
+        state.notePrompt = null;
+        render();
+        if (chartInst) chartInst.scheduleDraw();
+      }
+    });
   }
 
   async function loadWorkspaceData() {
@@ -179,6 +207,7 @@
       const data = await api(`/api/market/bars?symbol=${encodeURIComponent(state.symbol)}&timeframe=${encodeURIComponent(state.timeframe)}&range=${range}`);
       state.market = data;
       if (chartInst) {
+        chartInst.setSymbolMeta(state.symbol, state.timeframe);
         const liveRun = state.liveRuns.find((r) => r.id === state.activeLiveId && r.symbol === state.symbol);
         let openPos = null;
         try { openPos = liveRun?.position_json ? JSON.parse(liveRun.position_json) : null; } catch {}
@@ -188,6 +217,7 @@
           openPosition: openPos,
           selectedTradeId: state.selectedTrade?.id || null,
           keepViewport,
+          drawings: loadDrawings(state.symbol),
         });
       }
       updateTopMarketStrip();
@@ -561,18 +591,26 @@
 
     // 2. Center Stage: Live Chart + Custom Backtest Controls + Results + Trade X-Ray
     const tfs = ["15m", "1h", "4h", "1d"];
-    const overlayBtn = (key, label) => el("button", {
-      type: "button",
-      class: `btn btn-sm${state.overlays[key] ? " btn-buy" : ""}`,
-      text: label,
-      onClick: () => {
-        state.overlays[key] = !state.overlays[key];
-        if (chartInst) chartInst.setOverlays(state.overlays);
-        render();
-      },
-    });
+    const indMeta = [
+      ["ema9", "EMA(9)"], ["ema20", "EMA(20)"], ["ema50", "EMA(50)"], ["ema200", "EMA(200)"],
+      ["bb", "باند بولینگر (20,2)"], ["vwap", "VWAP روزانه"], ["don", "کانال دانچیان (20)"],
+      ["vol", "حجم معاملات (Volume)"], ["rsi", "نوسان‌گر RSI(14)"], ["macd", "مکدی MACD(12,26,9)"],
+    ];
+    const tools = [
+      ["cross", "╋", "نشانگر، جابجایی و ویرایش (Drag / Wheel Zoom)"],
+      ["trend", "╱", "خط روند (Trendline — دو کلیک)"],
+      ["ray", "↗", "نیم‌خط روند ممتد به آینده (Ray)"],
+      ["hline", "─", "خط افقی حمایت / مقاومت (H-Line)"],
+      ["fib", "≡", "فیبوناچی اصلاحی خودکار (Fibonacci)"],
+      ["box", "▭", "محدوده عرضه و تقاضا / Order Block"],
+      ["long_pos", "▲+", "محاسبه‌گر پوزیشن خرید (Long R:R Box)"],
+      ["short_pos", "▼−", "محاسبه‌گر پوزیشن فروش (Short R:R Box)"],
+      ["ruler", "📏", "خط‌کش اندازه‌گیری فاصله و درصد (یا Shift+کلیک)"],
+      ["text", "T", "درج یادداشت متنی روی کندل"],
+    ];
 
-    const chartCard = el("div", { class: "card" },
+    let noteTxt = "";
+    const chartCard = el("div", { class: `card chart-card${state.chartFullscreen ? " is-fullscreen" : ""}` },
       el("div", { class: "chart-toolbar" },
         el("div", { class: "row" },
           el("strong", { class: "num", text: state.symbol }),
@@ -590,22 +628,124 @@
                 render();
               },
             }))
+          ),
+          el("select", {
+            class: "btn btn-sm",
+            title: "نوع نمایش چارت",
+            onChange: (e) => {
+              state.chartType = e.target.value;
+              if (chartInst) chartInst.setChartType(state.chartType);
+              render();
+            },
+          },
+            ...[
+              ["candles", "کندل کلاسیک"],
+              ["hollow", "کندل توخالی"],
+              ["heikin", "هیکن‌آشی (Heikin Ashi)"],
+              ["line", "نمودار خطی"],
+              ["area", "نمودار مساحت"],
+            ].map(([val, lbl]) => el("option", { value: val, text: lbl, selected: state.chartType === val }))
           )
         ),
         el("div", { class: "row" },
-          overlayBtn("ema20", "EMA20"),
-          overlayBtn("ema50", "EMA50"),
-          overlayBtn("ema200", "EMA200"),
-          overlayBtn("bb", "بولینگر"),
-          overlayBtn("rsi", "RSI"),
+          el("div", { class: "chart-popover" },
+            el("button", {
+              type: "button",
+              class: `btn btn-sm${state.indMenuOpen ? " btn-buy" : ""}`,
+              text: "اندیکاتورها (fx) ▾",
+              onClick: () => { state.indMenuOpen = !state.indMenuOpen; render(); },
+            }),
+            state.indMenuOpen ? el("div", { class: "popover-panel" },
+              el("div", { class: "row between xs muted", style: "margin-bottom:4px" },
+                el("strong", { text: "شاخص‌ها و اسیلاتورها" }),
+                el("button", { type: "button", class: "btn btn-sm", text: "✕", onClick: () => { state.indMenuOpen = false; render(); } })
+              ),
+              ...indMeta.map(([k, lbl]) => el("label", { class: "row xs", style: "cursor:pointer" },
+                el("input", {
+                  type: "checkbox",
+                  checked: state.overlays[k],
+                  onChange: (e) => {
+                    state.overlays[k] = e.target.checked;
+                    if (chartInst) chartInst.setOverlays(state.overlays);
+                    render();
+                  },
+                }),
+                el("span", { text: lbl })
+              ))
+            ) : null
+          ),
           el("button", { type: "button", class: "btn btn-sm", text: state.autoRefresh ? "زنده: روشن" : "زنده: مکث", onClick: () => { state.autoRefresh = !state.autoRefresh; render(); } }),
-          el("button", { type: "button", class: "btn btn-sm", text: "بازنشانی زوم", onClick: () => chartInst && chartInst.resetZoom() }),
+          el("button", { type: "button", class: "btn btn-sm", title: "دانلود تصویر چارت", text: "📷 عکس", onClick: () => chartInst && chartInst.exportPng() }),
+          el("button", { type: "button", class: `btn btn-sm${state.wideChart ? " btn-buy" : ""}`, title: "بستن ستون‌های کناری برای فضای بیشتر چارت", text: state.wideChart ? "نمایش ستون‌ها" : "◧ تمام‌عرض", onClick: () => { state.wideChart = !state.wideChart; render(); if (chartInst) chartInst.scheduleDraw(); } }),
+          el("button", { type: "button", class: `btn btn-sm${state.chartFullscreen ? " btn-buy" : ""}`, title: "تمام‌صفحه (Esc برای خروج)", text: state.chartFullscreen ? "خروج تمام‌صفحه" : "⛶ تمام‌صفحه", onClick: () => { state.chartFullscreen = !state.chartFullscreen; render(); if (chartInst) chartInst.scheduleDraw(); } }),
           el("button", { type: "button", class: "btn btn-sm", text: "بروزرسانی", onClick: () => loadMarketBars(true) })
         )
       ),
-      el("div", { class: "chart-wrap" },
-        el("canvas", { id: "main-chart-canvas", class: "chart-canvas" }),
-        el("div", { id: "chart-hud", class: "chart-hud num", text: "در حال بارگذاری..." })
+      el("div", { class: "chart-stage" },
+        el("div", { class: "draw-rail" },
+          ...tools.map(([id, icon, tip]) => el("button", {
+            type: "button",
+            class: `tool-btn${state.activeTool === id ? " active" : ""}`,
+            title: tip,
+            text: icon,
+            onClick: () => {
+              state.activeTool = id;
+              if (chartInst) chartInst.setTool(id);
+              render();
+            },
+          })),
+          el("div", { class: "tool-sep" }),
+          el("button", {
+            type: "button",
+            class: `tool-btn${state.magnet ? " active" : ""}`,
+            title: "مگنت OHLC (چسبیدن خودکار به سقف/کف کندل)",
+            text: "🧲",
+            onClick: () => {
+              state.magnet = !state.magnet;
+              if (chartInst) chartInst.setMagnet(state.magnet);
+              render();
+            },
+          }),
+          el("button", {
+            type: "button",
+            class: "tool-btn",
+            title: "بازگشت آخرین ترسیم (Undo)",
+            text: "↩",
+            onClick: () => { if (chartInst) chartInst.undoDrawing(); },
+          }),
+          el("button", {
+            type: "button",
+            class: "tool-btn",
+            title: "پاک کردن همه ترسیم‌های این نماد",
+            text: "🗑",
+            onClick: () => { if (chartInst) chartInst.clearDrawings(); },
+          })
+        ),
+        el("div", { class: "chart-wrap" },
+          el("canvas", { id: "main-chart-canvas", class: "chart-canvas" }),
+          el("div", { id: "chart-hud", class: "chart-hud num", text: "در حال بارگذاری..." }),
+          el("div", { class: "chart-floating-ctrls" },
+            el("button", { type: "button", class: "btn btn-sm", title: "بزرگ‌نمایی (+)", text: "+", onClick: () => chartInst && chartInst.zoomBy(0.75) }),
+            el("button", { type: "button", class: "btn btn-sm", title: "کوچک‌نمایی (−)", text: "−", onClick: () => chartInst && chartInst.zoomBy(1.33) }),
+            el("button", { type: "button", class: "btn btn-sm", title: "پرش به آخرین کندل و بازنشانی مقیاس", text: "⏭ آخر", onClick: () => chartInst && chartInst.resetZoom(true) }),
+            el("button", { type: "button", class: `btn btn-sm${state.autoScale ? " btn-buy" : ""}`, title: "مقیاس عمودی خودکار (Auto-Scale) — برای تغییر مقیاس عمودی، محور قیمت سمت راست را بکشید", text: "Auto", onClick: () => chartInst && chartInst.resetYScale() })
+          ),
+          state.notePrompt ? el("form", {
+            class: "note-modal",
+            onSubmit: (e) => {
+              e.preventDefault();
+              if (chartInst && noteTxt.trim()) chartInst.addNoteAt(state.notePrompt.t, state.notePrompt.p, noteTxt);
+              state.notePrompt = null;
+              state.activeTool = "cross";
+              if (chartInst) chartInst.setTool("cross");
+              render();
+            },
+          },
+            el("input", { class: "inp", style: "width:185px;padding:4px 8px", placeholder: "متن یادداشت روی چارت...", autofocus: true, onInput: (e) => { noteTxt = e.target.value; } }),
+            el("button", { type: "submit", class: "btn btn-sm btn-primary", text: "ثبت" }),
+            el("button", { type: "button", class: "btn btn-sm", text: "لغو", onClick: () => { state.notePrompt = null; render(); } })
+          ) : null
+        )
       )
     );
 
@@ -820,7 +960,7 @@
       ) : null
     );
 
-    return el("div", { class: "ws-grid" }, sidebar, centerCol, aiCol);
+    return el("div", { class: `ws-grid${state.wideChart ? " ws-wide" : ""}` }, sidebar, centerCol, aiCol);
   }
 
   function renderLiveTab() {
@@ -1312,34 +1452,44 @@
     root.appendChild(navbar);
     root.appendChild(body);
 
-    // Bind Canvas Chart whenever Studio tab is rendered
+    // Bind or reuse Canvas Chart cleanly whenever Studio tab is rendered
     if (state.tab === "studio") {
       const canvas = document.getElementById("main-chart-canvas");
       const hud = document.getElementById("chart-hud");
       if (canvas && window.AiTraderChart) {
-        const prevStart = chartInst?.viewStart;
-        const prevCount = chartInst?.viewCount;
-        chartInst = new window.AiTraderChart(canvas, hud, (trade) => {
-          state.selectedTrade = trade;
-          render();
-          if (chartInst) chartInst.focusTrade(trade);
-        });
-        chartInst.overlays = { ...state.overlays };
         const liveRun = state.liveRuns.find((r) => r.id === state.activeLiveId && r.symbol === state.symbol);
+        let openPos = null;
+        try { openPos = liveRun?.position_json ? JSON.parse(liveRun.position_json) : null; } catch {}
+        if (!chartInst) {
+          chartInst = new window.AiTraderChart(canvas, hud, {
+            onTradeSelect: (trade) => {
+              state.selectedTrade = trade;
+              render();
+              if (chartInst) chartInst.focusTrade(trade);
+            },
+            onDrawingsChange: (list) => saveDrawings(state.symbol, list),
+            onRequestNote: (t, p) => { state.notePrompt = { t, p }; render(); },
+            onScaleChange: (isAuto) => { state.autoScale = isAuto; },
+          });
+        } else {
+          chartInst.attachDom(canvas, hud);
+        }
+        chartInst.setSymbolMeta(state.symbol, state.timeframe);
+        chartInst.overlays = { ...state.overlays };
+        chartInst.chartType = state.chartType;
+        chartInst.magnet = state.magnet;
+        chartInst.setTool(state.activeTool);
         chartInst.setData({
           bars: state.market?.bars || [],
           trades: state.backtest?.trades || [],
-          openPosition: liveRun?.position_json ? JSON.parse(liveRun.position_json) : null,
+          openPosition: openPos,
           selectedTradeId: state.selectedTrade?.id || null,
-          keepViewport: Number.isFinite(prevStart) && (state.market?.bars?.length > 0),
+          keepViewport: true,
+          drawings: loadDrawings(state.symbol),
         });
-        if (Number.isFinite(prevStart) && prevCount && state.market?.bars?.length) {
-          chartInst.viewStart = Math.max(0, Math.min(state.market.bars.length - prevCount, prevStart));
-          chartInst.viewCount = Math.min(state.market.bars.length, prevCount);
-          chartInst.draw();
-        }
       }
-    } else {
+    } else if (chartInst) {
+      chartInst.destroy();
       chartInst = null;
     }
   }

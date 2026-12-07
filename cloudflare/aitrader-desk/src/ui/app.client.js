@@ -35,6 +35,7 @@
     symCat: "همه",
     showRightPanel: true,
     showLeftPanel: true,
+    showPasswordBox: false,
     panels: { market: true, presets: false, myStrats: true, btConfig: false, btAdv: false, btReport: true, rules: false },
     chartType: "candles",
     activeTool: "cross",
@@ -587,8 +588,17 @@
     };
 
     // 1. Right Sidebar: Collapsible Accordions (Watchlist, Presets, Strategies)
+    const sObj = state.market?.sessions;
+    const isCrypto = state.market?.instrument?.category === "کریپتو";
+    const sessNames = sObj ? [sObj.asia && "آسیا", sObj.london && "لندن", sObj.ny && "نیویورک"].filter(Boolean) : [];
+    const sessPill = isCrypto
+      ? el("span", { class: "pill buy xs", text: "۲۴/۷ باز" })
+      : (sObj?.fx_open && sessNames.length
+          ? el("span", { class: "pill buy xs", text: sessNames.join(" / ") })
+          : el("span", { class: "pill xs", text: "بسته" }));
+
     const sidebar = state.showRightPanel ? el("aside", { style: "display:flex;flex-direction:column;gap:10px" },
-      accCard("market", "نمادها", state.market?.sessions?.length ? el("span", { class: "pill buy xs", text: state.market.sessions.join(" / ") }) : el("span", { class: "pill xs", text: "بسته" }), [
+      accCard("market", "نمادها", sessPill, [
         el("div", { class: "quick-chips" },
           ...cats.map((c) => el("button", {
             type: "button",
@@ -599,7 +609,7 @@
           }))
         ),
         el("div", { class: "list-col", style: "max-height:240px" },
-          ...state.instruments.filter((i) => catMatch(i.cat)).map((inst) =>
+          ...state.instruments.filter((i) => catMatch(i.category)).map((inst) =>
             el("button", {
               type: "button",
               class: `item-btn${state.symbol === inst.symbol ? " active" : ""}`,
@@ -888,6 +898,20 @@
       const trades = bt.trades || [];
       const sel = state.selectedTrade || trades[trades.length - 1] || null;
 
+      const exportCsv = () => {
+        const hdr = ["id", "side", "entry_time", "entry", "exit_time", "exit", "stop0", "tp1", "tp2", "r_multiple", "pnl_usd", "reason_exit", "entry_reasons_fa", "exit_reason_fa"];
+        const escCsv = (v) => `"${String(v ?? "").replace(/"/g, '""')}"`;
+        const rows = [hdr.join(","), ...trades.map((tr) => [
+          tr.id, tr.side, tr.entry_time, tr.entry, tr.exit_time, tr.exit, tr.stop0, tr.tp1, tr.tp2,
+          tr.r_multiple, tr.pnl_usd, tr.reason_exit, (tr.entry_reasons_fa || []).join(" | "), tr.exit_reason_fa,
+        ].map(escCsv).join(","))];
+        const blob = new Blob(["\uFEFF" + rows.join("\n")], { type: "text/csv;charset=utf-8;" });
+        const a = document.createElement("a");
+        a.href = URL.createObjectURL(blob);
+        a.download = `backtest_${state.symbol}_${state.timeframe}.csv`;
+        a.click();
+      };
+
       btReportCard = accCard("btReport", `نتایج بک‌تست (${s.trades} معامله)`, el("span", { class: `pill ${s.total_return_pct >= 0 ? "buy" : "sell"} num`, text: `${s.total_return_pct >= 0 ? "+" : ""}${s.total_return_pct}% | PF ${s.profit_factor}` }), [
         el("div", { class: "row between" },
           el("div", { class: "subtabs", style: "max-width:340px" },
@@ -902,7 +926,10 @@
               onClick: () => { state.btTab = tid; render(); },
             }))
           ),
-          el("span", { class: "xs num muted", text: `${fmtDateFa(bt.start_ts)} → ${fmtDateFa(bt.end_ts)}` })
+          el("div", { class: "row" },
+            el("span", { class: "xs num muted", text: `${fmtDateFa(bt.start_ts)} → ${fmtDateFa(bt.end_ts)}` }),
+            trades.length ? el("button", { type: "button", class: "btn btn-sm", text: "📥 خروجی CSV", onClick: exportCsv }) : null
+          )
         ),
         state.btTab === "summary" ? el("div", { style: "display:flex;flex-direction:column;gap:8px" },
           el("div", { class: "kpi-strip" },
@@ -1228,7 +1255,10 @@
                   el("button", { class: "btn btn-sm", text: "گام زنده", onClick: async (e) => { e.stopPropagation(); try { await api(`/api/live/${lr.id}/step`, { method: "POST" }); const r = await api("/api/live"); state.liveRuns = r.runs || []; toast("کندل‌های جدید بررسی شد."); render(); } catch (err) { toast(err.message, true); } } }),
                   lr.status === "running"
                     ? el("button", { class: "btn btn-sm", text: "توقف", onClick: async (e) => { e.stopPropagation(); await api(`/api/live/${lr.id}`, { method: "PATCH", body: { status: "stopped" } }); const r = await api("/api/live"); state.liveRuns = r.runs || []; render(); } })
-                    : el("button", { class: "btn btn-sm btn-buy", text: "ادامه", onClick: async (e) => { e.stopPropagation(); await api(`/api/live/${lr.id}`, { method: "PATCH", body: { status: "running" } }); const r = await api("/api/live"); state.liveRuns = r.runs || []; render(); } })
+                    : el("button", { class: "btn btn-sm btn-buy", text: "ادامه", onClick: async (e) => { e.stopPropagation(); await api(`/api/live/${lr.id}`, { method: "PATCH", body: { status: "running" } }); const r = await api("/api/live"); state.liveRuns = r.runs || []; render(); } }),
+                  lr.status !== "running"
+                    ? el("button", { class: "btn btn-sm btn-sell", text: "✕", title: "حذف", onClick: async (e) => { e.stopPropagation(); await api(`/api/live/${lr.id}`, { method: "DELETE" }); const r = await api("/api/live"); state.liveRuns = r.runs || []; render(); } })
+                    : null
                 ))
               );
             })
@@ -1365,8 +1395,17 @@
   }
 
   function renderAdminTab() {
-    const aiCfg = state.aiSettings || { provider: "offline_rule", base_url: "", model: "", api_key_mask: "", has_key: false, temperature: 0.25, max_tokens: 2200, enabled: true };
-    let aiProv = aiCfg.provider, aiBase = aiCfg.base_url, aiModel = aiCfg.model, aiKey = "", aiTemp = aiCfg.temperature, aiEnabled = aiCfg.enabled;
+    const aiCfg = state.aiSettings || { provider: "groq", base_url: "https://api.groq.com/openai/v1", model: "openai/gpt-oss-120b", api_key_mask: "", has_key: false, temperature: 0.25, max_tokens: 2200, enabled: true };
+    let aiProv = aiCfg.provider === "offline_rule" && !aiCfg.has_key ? "groq" : aiCfg.provider;
+    let aiBase = aiCfg.base_url || (aiProv === "groq" ? "https://api.groq.com/openai/v1" : "");
+    let aiModel = aiCfg.model || (aiProv === "groq" ? "openai/gpt-oss-120b" : "");
+    let aiKey = "", aiTemp = aiCfg.temperature, aiEnabled = aiCfg.enabled;
+
+    const groqModels = [
+      ["openai/gpt-oss-120b", "GPT-OSS 120B (پیشنهادی تحلیل عمیق)"],
+      ["qwen/qwen3.8-27b", "Qwen 3.8 27B (دقیق و روان)"],
+      ["openai/gpt-oss-20b", "GPT-OSS 20B (سریع)"],
+    ];
 
     let nuUser = "", nuDisp = "", nuPass = "", nuRole = "trader", nuQuota = 80;
 
@@ -1374,32 +1413,43 @@
       // 1. AI API Vault
       el("div", { class: "card" },
         el("div", { class: "card-h" },
-          el("h2", { class: "card-title", text: "تنظیمات API هوش مصنوعی (رمزگذاری‌شده AES-GCM)" }),
-          el("span", { class: `pill ${aiCfg.has_key ? "buy" : "gold"}`, text: aiCfg.has_key ? `کلید ثبت‌شده: ${aiCfg.api_key_mask}` : "حالت موتور کوانت داخلی" })
+          el("h2", { class: "card-title", text: "تنظیمات API هوش مصنوعی (AES-GCM)" }),
+          el("span", { class: `pill ${aiCfg.has_key ? "buy" : "gold"}`, text: aiCfg.has_key ? `کلید ثبت‌شده: ${aiCfg.api_key_mask}` : "منتظر کلید Groq" })
         ),
-        el("p", { class: "xs muted", text: "کلید API هرگز پس از ذخیره نمایش داده نمی‌شود و با رمزگذاری AES-GCM-256 در پایگاه‌داده نگهداری می‌گردد. تا زمانی که کلید خارجی نگذارید یا موتور داخلی انتخاب باشد، پلتفرم با موتور کوانت داخلی کار می‌کند." }),
+        el("div", { class: "quick-chips" },
+          ...groqModels.map(([mId, mLbl]) => el("button", {
+            type: "button",
+            class: `chip-btn${aiModel === mId ? " gold" : ""}`,
+            style: aiModel === mId ? "border-color:var(--gold)" : "",
+            text: `⚡ Groq: ${mLbl}`,
+            onClick: () => {
+              state.aiSettings = { ...aiCfg, provider: "groq", base_url: "https://api.groq.com/openai/v1", model: mId, enabled: true };
+              render();
+            },
+          }))
+        ),
         el("div", { class: "grid-3" },
           el("div", { class: "field" },
             el("label", { text: "ارائه‌دهنده (Provider)" }),
             el("select", { class: "inp ltr", onChange: (e) => { aiProv = e.target.value; } },
-              el("option", { value: "offline_rule", text: "موتور کوانت داخلی (بدون کلید)", selected: aiProv === "offline_rule" }),
+              el("option", { value: "groq", text: "Groq Cloud (پیشنهادی — سریع و رایگان)", selected: aiProv === "groq" }),
               el("option", { value: "openai_compat", text: "OpenAI / OpenRouter / DeepSeek / Custom", selected: aiProv === "openai_compat" }),
-              el("option", { value: "groq", text: "Groq Cloud (Llama 3.3 / Qwen)", selected: aiProv === "groq" }),
               el("option", { value: "gemini", text: "Google Gemini API", selected: aiProv === "gemini" }),
-              el("option", { value: "anthropic", text: "Anthropic Claude API", selected: aiProv === "anthropic" })
+              el("option", { value: "anthropic", text: "Anthropic Claude API", selected: aiProv === "anthropic" }),
+              el("option", { value: "offline_rule", text: "موتور کوانت داخلی (بدون کلید)", selected: aiProv === "offline_rule" })
             )
           ),
           el("div", { class: "field" },
-            el("label", { text: "آدرس Base URL (اختیاری برای پراکسی یا OpenRouter)" }),
-            el("input", { class: "inp ltr", value: aiBase, placeholder: "https://api.openai.com/v1", onInput: (e) => { aiBase = e.target.value; } })
+            el("label", { text: "Base URL" }),
+            el("input", { class: "inp ltr", value: aiBase, placeholder: "https://api.groq.com/openai/v1", onInput: (e) => { aiBase = e.target.value; } })
           ),
           el("div", { class: "field" },
-            el("label", { text: "نام مدل (Model ID)" }),
-            el("input", { class: "inp ltr", value: aiModel, placeholder: "gpt-4o-mini / gemini-2.5-flash / claude-3-5-sonnet-latest", onInput: (e) => { aiModel = e.target.value; } })
+            el("label", { text: "Model ID" }),
+            el("input", { class: "inp ltr", value: aiModel, placeholder: "llama-3.3-70b-versatile", onInput: (e) => { aiModel = e.target.value; } })
           ),
           el("div", { class: "field" },
-            el("label", { text: "کلید API جدید (برای تغییر وارد کنید)" }),
-            el("input", { type: "password", class: "inp ltr", placeholder: aiCfg.has_key ? "•••••••• (کلید قبلی حفظ می‌شود)" : "sk-...", onInput: (e) => { aiKey = e.target.value; } })
+            el("label", { text: "کلید API (gsk_... برای Groq)" }),
+            el("input", { id: "ai-api-key-inp", type: "password", class: "inp ltr", placeholder: aiCfg.has_key ? "•••••••• (کلید قبلی حفظ می‌شود)" : "gsk_...", onInput: (e) => { aiKey = e.target.value; } })
           ),
           el("div", { class: "field" },
             el("label", { text: "دما (Temperature)" }),
@@ -1408,7 +1458,7 @@
           el("div", { class: "field", style: "justify-content:flex-end" },
             el("label", { class: "row" },
               el("input", { type: "checkbox", checked: aiEnabled, onChange: (e) => { aiEnabled = e.target.checked; } }),
-              el("span", { text: "استفاده از مدل خارجی فعال باشد" })
+              el("span", { text: "فعال‌سازی مدل خارجی" })
             )
           )
         ),
@@ -1422,6 +1472,7 @@
                 if (aiKey.trim()) payload.api_key = aiKey.trim();
                 const res = await api("/api/admin/ai-settings", { method: "PUT", body: payload });
                 state.aiSettings = res.settings;
+                state.sysStatus = await api("/api/system/status").catch(() => state.sysStatus);
                 toast("تنظیمات و کلید AI با موفقیت رمزگذاری و ذخیره شد.");
                 render();
               } catch (e) { toast(e.message, true); }
@@ -1433,7 +1484,7 @@
             onClick: async () => {
               try {
                 const res = await api("/api/admin/ai-settings/test", { method: "POST" });
-                if (res.ok) toast(`اتصال موفق (${res.mode === "external" ? `${res.provider} · ${res.latency_ms}ms` : res.message})`);
+                if (res.ok) toast(`اتصال موفق (${res.mode === "external" ? `${res.provider} / ${res.model} · ${res.latency_ms}ms` : res.message})`);
                 else toast(`خطای اتصال: ${res.error}`, true);
               } catch (e) { toast(e.message, true); }
             },
@@ -1444,6 +1495,7 @@
             onClick: async () => {
               const res = await api("/api/admin/ai-settings", { method: "PUT", body: { clear_key: true, provider: "offline_rule" } });
               state.aiSettings = res.settings;
+              state.sysStatus = await api("/api/system/status").catch(() => state.sysStatus);
               toast("کلید API پاک شد.");
               render();
             },
@@ -1582,6 +1634,12 @@
         el("a", { class: "btn btn-sm", href: "/desk", text: "میز رصد جهانی" }),
         el("span", { class: "pill gold", text: `${state.user.display_name} (${roleLabel(state.user.role)})` }),
         el("button", {
+          type: "button",
+          class: `btn btn-sm${state.showPasswordBox ? " btn-buy" : ""}`,
+          text: "تغییر رمز",
+          onClick: () => { state.showPasswordBox = !state.showPasswordBox; render(); },
+        }),
+        el("button", {
           type: "button", class: "btn btn-sm", text: "تم روشن/تیره",
           onClick: () => {
             const nxt = document.documentElement.getAttribute("data-theme") === "light" ? "dark" : "light";
@@ -1602,6 +1660,32 @@
     );
 
     const body = el("main", { class: "app-body" });
+
+    if (state.showPasswordBox) {
+      let curPw = "", nxtPw = "";
+      body.appendChild(el("form", {
+        class: "card",
+        onSubmit: async (e) => {
+          e.preventDefault();
+          try {
+            await api("/api/auth/password", { method: "POST", body: { current_password: curPw, new_password: nxtPw } });
+            state.showPasswordBox = false;
+            toast("رمز عبور شما با موفقیت تغییر یافت.");
+            render();
+          } catch (err) { toast(err.message, true); }
+        },
+      },
+        el("div", { class: "card-h" },
+          el("strong", { text: `تغییر رمز عبور حساب (${state.user.username})` }),
+          el("button", { type: "button", class: "btn btn-sm", text: "بستن", onClick: () => { state.showPasswordBox = false; render(); } })
+        ),
+        el("div", { class: "grid-3" },
+          el("input", { type: "password", class: "inp ltr", required: true, placeholder: "رمز فعلی", onInput: (e) => { curPw = e.target.value; } }),
+          el("input", { type: "password", class: "inp ltr", required: true, minlength: "6", placeholder: "رمز جدید (حداقل ۶ کاراکتر)", onInput: (e) => { nxtPw = e.target.value; } }),
+          el("button", { type: "submit", class: "btn btn-primary", text: "ثبت رمز جدید" })
+        )
+      ));
+    }
 
     // System Mode & Automation Status Strip + Expandable Drawer
     const sys = state.sysStatus;

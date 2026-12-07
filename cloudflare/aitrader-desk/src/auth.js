@@ -90,6 +90,12 @@ export async function decryptSecret(env, encoded) {
 
 export function maskKey(k) {
   if (!k) return "";
+  const parts = String(k).split(/[\s,;]+/).map((s) => s.trim()).filter(Boolean);
+  if (parts.length > 1) {
+    const first = parts[0];
+    const m = first.length <= 8 ? "****" : `${first.slice(0, 4)}...${first.slice(-4)}`;
+    return `${parts.length} کلید (${m})`;
+  }
   if (k.length <= 8) return "****";
   return `${k.slice(0, 4)}...${k.slice(-4)}`;
 }

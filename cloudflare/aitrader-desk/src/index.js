@@ -267,6 +267,23 @@ export default {
       return jsonResp({ ok: true }, 200, { "set-cookie": sessionCookie("", 0) });
     }
 
+    if (path === "/api/auth/password" && method === "POST") {
+      const auth = await requireUser(request, env);
+      if (auth.error) return auth.error;
+      const body = await readJson(request);
+      const cur = String(body?.current_password || "");
+      const nxt = String(body?.new_password || "");
+      if (nxt.length < 6) return jsonResp({ error: "رمز عبور جدید باید حداقل ۶ کاراکتر باشد." }, 400);
+      const row = await env.DB.prepare("SELECT password_hash FROM users WHERE id = ?").bind(auth.user.id).first();
+      if (!row || !(await verifyPassword(cur, row.password_hash))) {
+        return jsonResp({ error: "رمز عبور فعلی نادرست است." }, 401);
+      }
+      const pwHash = await hashPassword(nxt);
+      await env.DB.prepare("UPDATE users SET password_hash = ? WHERE id = ?").bind(pwHash, auth.user.id).run();
+      await auditLog(env, auth.user.id, "user_change_password", { username: auth.user.username });
+      return jsonResp({ ok: true });
+    }
+
     // ---------------------------------------------------------------- Market Routes
     if (path === "/api/market/instruments" && method === "GET") {
       const auth = await requireUser(request, env);

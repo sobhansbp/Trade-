@@ -115,8 +115,9 @@ export async function getAiSettings(env, includeSecret = false) {
     enabled: row ? Number(row.enabled) === 1 : true,
     updated_at: row?.updated_at || null,
   };
-  if (includeSecret && row?.api_key_enc) {
-    base.api_key_plain = await decryptSecret(env, row.api_key_enc);
+  if (includeSecret) {
+    if (row?.api_key_enc) base.api_key_plain = await decryptSecret(env, row.api_key_enc);
+    else if (base.provider === "groq" && env.GROQ_API_KEY) base.api_key_plain = env.GROQ_API_KEY;
   }
   return base;
 }
@@ -226,86 +227,129 @@ async function callExternalLLM(cfg, systemPrompt, messages) {
   const timer = setTimeout(() => controller.abort("AI timeout"), 24000);
   try {
     const provider = cfg.provider;
-    const key = cfg.api_key_plain;
-    if (!key) throw new Error("کلید API ثبت نشده است");
+    const rawKeys = String(cfg.api_key_plain || "")
+      .split(/[\s,;]+/)
+      .map((s) => s.trim())
+      .filter(Boolean);
+    if (!rawKeys.length) throw new Error("کلید API ثبت نشده است");
 
-    if (provider === "openai_compat" || provider === "groq") {
-      const defaultBase = provider === "groq" ? "https://api.groq.com/openai/v1" : "https://api.openai.com/v1";
-      const base = (cfg.base_url || defaultBase).replace(/\/+$/, "");
-      const model = cfg.model || (provider === "groq" ? "llama-3.3-70b-versatile" : "gpt-4o-mini");
-      const r = await fetch(`${base}/chat/completions`, {
-        method: "POST",
-        headers: {
-          "content-type": "application/json",
-          "authorization": `Bearer ${key}`,
-        },
-        body: JSON.stringify({
-          model,
-          temperature: cfg.temperature,
-          max_tokens: cfg.max_tokens,
-          messages: [{ role: "system", content: systemPrompt }, ...messages],
-        }),
-        signal: controller.signal,
-      });
-      const data = await r.json().catch(() => ({}));
-      if (!r.ok) throw new Error(data?.error?.message || `HTTP ${r.status}`);
-      return { text: data?.choices?.[0]?.message?.content || "", model };
-    }
+    // Round-robin start index so multiple keys share rate-limit budget and fail over cleanly on 401/429
+    const startIdx = rawKeys.length > 1 ? Math.floor(Date.now() / 5000) % rawKeys.length : 0;
+    const keys = rawKeys.map((_, idx) => rawKeys[(startIdx + idx) % rawKeys.length]);
 
-    if (provider === "anthropic") {
-      const base = (cfg.base_url || "https://api.anthropic.com/v1").replace(/\/+$/, "");
-      const model = cfg.model || "claude-3-5-sonnet-latest";
-      const r = await fetch(`${base}/messages`, {
-        method: "POST",
-        headers: {
-          "content-type": "application/json",
-          "x-api-key": key,
-          "anthropic-version": "2023-06-01",
-        },
-        body: JSON.stringify({
-          model,
-          max_tokens: cfg.max_tokens,
-          temperature: cfg.temperature,
-          system: systemPrompt,
-          messages: messages.map((m) => ({
-            role: m.role === "assistant" ? "assistant" : "user",
-            content: String(m.content || ""),
-          })),
-        }),
-        signal: controller.signal,
-      });
-      const data = await r.json().catch(() => ({}));
-      if (!r.ok) throw new Error(data?.error?.message || `HTTP ${r.status}`);
-      const text = (data?.content || []).map((c) => c?.text || "").join("\n");
-      return { text, model };
-    }
-
-    if (provider === "gemini") {
-      const base = (cfg.base_url || "https://generativelanguage.googleapis.com/v1beta").replace(/\/+$/, "");
-      const model = cfg.model || "gemini-2.5-flash";
-      const r = await fetch(`${base}/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(key)}`, {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({
-          systemInstruction: { parts: [{ text: systemPrompt }] },
-          contents: messages.map((m) => ({
-            role: m.role === "assistant" ? "model" : "user",
-            parts: [{ text: String(m.content || "") }],
-          })),
-          generationConfig: {
+    let lastErr = "خطا در اتصال";
+    for (const key of keys) {
+      try {
+        if (provider === "openai_compat" || provider === "groq") {
+          const defaultBase = provider === "groq" ? "https://api.groq.com/openai/v1" : "https://api.openai.com/v1";
+          const base = (cfg.base_url || defaultBase).replace(/\/+$/, "");
+          const model = cfg.model || (provider === "groq" ? "openai/gpt-oss-120b" : "gpt-4o-mini");
+          const reqPayload = {
+            model,
             temperature: cfg.temperature,
-            maxOutputTokens: cfg.max_tokens,
-          },
-        }),
-        signal: controller.signal,
-      });
-      const data = await r.json().catch(() => ({}));
-      if (!r.ok) throw new Error(data?.error?.message || `HTTP ${r.status}`);
-      const text = data?.candidates?.[0]?.content?.parts?.map((p) => p?.text || "").join("\n") || "";
-      return { text, model };
-    }
+            max_tokens: cfg.max_tokens,
+            messages: [{ role: "system", content: systemPrompt }, ...messages],
+          };
+          if (provider === "groq") reqPayload.response_format = { type: "json_object" };
+          let r = await fetch(`${base}/chat/completions`, {
+            method: "POST",
+            headers: {
+              "content-type": "application/json",
+              "authorization": `Bearer ${key}`,
+            },
+            body: JSON.stringify(reqPayload),
+            signal: controller.signal,
+          });
+          let data = await r.json().catch(() => ({}));
+          if (!r.ok && r.status === 400 && reqPayload.response_format) {
+            delete reqPayload.response_format;
+            r = await fetch(`${base}/chat/completions`, {
+              method: "POST",
+              headers: {
+                "content-type": "application/json",
+                "authorization": `Bearer ${key}`,
+              },
+              body: JSON.stringify(reqPayload),
+              signal: controller.signal,
+            });
+            data = await r.json().catch(() => ({}));
+          }
+          if (!r.ok) {
+            lastErr = data?.error?.message || `HTTP ${r.status}`;
+            if ((r.status === 429 || r.status === 401 || r.status === 403 || r.status >= 500) && keys.length > 1) continue;
+            throw new Error(lastErr);
+          }
+          return { text: data?.choices?.[0]?.message?.content || "", model };
+        }
 
-    throw new Error(`ارائه‌دهنده ناشناخته: ${provider}`);
+        if (provider === "anthropic") {
+          const base = (cfg.base_url || "https://api.anthropic.com/v1").replace(/\/+$/, "");
+          const model = cfg.model || "claude-3-5-sonnet-latest";
+          const r = await fetch(`${base}/messages`, {
+            method: "POST",
+            headers: {
+              "content-type": "application/json",
+              "x-api-key": key,
+              "anthropic-version": "2023-06-01",
+            },
+            body: JSON.stringify({
+              model,
+              max_tokens: cfg.max_tokens,
+              temperature: cfg.temperature,
+              system: systemPrompt,
+              messages: messages.map((m) => ({
+                role: m.role === "assistant" ? "assistant" : "user",
+                content: String(m.content || ""),
+              })),
+            }),
+            signal: controller.signal,
+          });
+          const data = await r.json().catch(() => ({}));
+          if (!r.ok) {
+            lastErr = data?.error?.message || `HTTP ${r.status}`;
+            if ((r.status === 429 || r.status === 401 || r.status === 403 || r.status >= 500) && keys.length > 1) continue;
+            throw new Error(lastErr);
+          }
+          const text = (data?.content || []).map((c) => c?.text || "").join("\n");
+          return { text, model };
+        }
+
+        if (provider === "gemini") {
+          const base = (cfg.base_url || "https://generativelanguage.googleapis.com/v1beta").replace(/\/+$/, "");
+          const model = cfg.model || "gemini-2.5-flash";
+          const r = await fetch(`${base}/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(key)}`, {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({
+              systemInstruction: { parts: [{ text: systemPrompt }] },
+              contents: messages.map((m) => ({
+                role: m.role === "assistant" ? "model" : "user",
+                parts: [{ text: String(m.content || "") }],
+              })),
+              generationConfig: {
+                temperature: cfg.temperature,
+                maxOutputTokens: cfg.max_tokens,
+              },
+            }),
+            signal: controller.signal,
+          });
+          const data = await r.json().catch(() => ({}));
+          if (!r.ok) {
+            lastErr = data?.error?.message || `HTTP ${r.status}`;
+            if ((r.status === 429 || r.status === 401 || r.status === 403 || r.status >= 500) && keys.length > 1) continue;
+            throw new Error(lastErr);
+          }
+          const text = data?.candidates?.[0]?.content?.parts?.map((p) => p?.text || "").join("\n") || "";
+          return { text, model };
+        }
+
+        throw new Error(`ارائه‌دهنده ناشناخته: ${provider}`);
+      } catch (innerErr) {
+        lastErr = String(innerErr?.message || innerErr);
+        if (keys.length === 1) throw innerErr;
+      }
+    }
+    throw new Error(lastErr);
   } finally {
     clearTimeout(timer);
   }

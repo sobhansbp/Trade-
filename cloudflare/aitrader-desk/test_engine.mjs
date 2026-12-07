@@ -15,6 +15,7 @@ const enc = await encryptSecret(fakeEnv, "sk-test-1234567890abcdef");
 assert.notEqual(enc, "sk-test-1234567890abcdef");
 assert.equal(await decryptSecret(fakeEnv, enc), "sk-test-1234567890abcdef");
 assert.equal(maskKey("sk-test-1234567890abcdef"), "sk-t...cdef");
+assert.equal(maskKey("gsk_aaaa1111bbbb2222, gsk_cccc3333dddd4444"), "2 کلید (gsk_...2222)");
 
 // 2. Synthetic OHLCV Trending + Pullback dataset (420 hourly bars)
 const baseTs = Math.floor(Date.UTC(2026, 0, 1, 0, 0, 0) / 1000);

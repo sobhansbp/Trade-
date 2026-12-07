@@ -27,6 +27,15 @@
     autoRefresh: true,
     busy: {},
     bannerDismissed: false,
+    sysStatus: null,
+    showSysDrawer: false,
+    savedPrompts: [],
+    aiSubTab: "chat",
+    btTab: "summary",
+    symCat: "همه",
+    showRightPanel: true,
+    showLeftPanel: true,
+    panels: { market: true, presets: false, myStrats: true, btConfig: false, btAdv: false, btReport: true, rules: false },
     chartType: "candles",
     activeTool: "cross",
     magnet: true,
@@ -79,10 +88,15 @@
         else node.setAttribute(k, String(v));
       }
     }
-    for (const c of children) {
-      if (c === null || c === undefined || c === false) continue;
-      node.appendChild(typeof c === "string" || typeof c === "number" ? document.createTextNode(String(c)) : c);
-    }
+    const appendChildSafe = (c) => {
+      if (c === null || c === undefined || c === false) return;
+      if (Array.isArray(c)) {
+        for (const item of c) appendChildSafe(item);
+        return;
+      }
+      node.appendChild(c instanceof Node ? c : document.createTextNode(String(c)));
+    };
+    for (const c of children) appendChildSafe(c);
     return node;
   }
 
@@ -167,15 +181,19 @@
   }
 
   async function loadWorkspaceData() {
-    const [instRes, stratRes, liveRes] = await Promise.all([
+    const [instRes, stratRes, liveRes, sysRes, prmRes] = await Promise.all([
       api("/api/market/instruments"),
       api("/api/strategies"),
       api("/api/live"),
+      api("/api/system/status").catch(() => null),
+      api("/api/prompts").catch(() => ({ prompts: [] })),
     ]);
     state.instruments = instRes.instruments || [];
     state.presets = stratRes.presets || [];
     state.strategies = stratRes.strategies || [];
     state.liveRuns = liveRes.runs || [];
+    state.sysStatus = sysRes;
+    state.savedPrompts = prmRes.prompts || [];
 
     if (!state.activeStrategyId && state.strategies.length) {
       await selectStrategy(state.strategies[0].id, false);
@@ -188,6 +206,34 @@
     if (state.user?.role === "admin") {
       loadAdminData().catch(() => {});
     }
+  }
+
+  async function savePromptItem(title, prompt, category = "custom") {
+    if (!String(prompt || "").trim()) { toast("متن دستور خالی است", true); return; }
+    try {
+      const res = await api("/api/prompts", { method: "POST", body: { title: title || prompt.slice(0, 36), prompt, category } });
+      state.savedPrompts.unshift(res.prompt);
+      toast("دستور ذخیره شد ★");
+      render();
+    } catch (e) { toast(e.message, true); }
+  }
+
+  async function deletePromptItem(id) {
+    try {
+      await api(`/api/prompts/${id}`, { method: "DELETE" });
+      state.savedPrompts = state.savedPrompts.filter((p) => p.id !== id);
+      render();
+    } catch (e) { toast(e.message, true); }
+  }
+
+  async function clearChatHistory() {
+    if (!state.activeStrategyId) return;
+    try {
+      await api(`/api/strategies/${state.activeStrategyId}/chat`, { method: "DELETE" });
+      state.chatMessages = [];
+      toast("گفتگو پاک شد");
+      render();
+    } catch (e) { toast(e.message, true); }
   }
 
   async function loadAdminData() {
@@ -363,6 +409,8 @@
       });
       state.backtest = res.backtest;
       state.selectedTrade = (res.backtest?.trades || []).slice(-1)[0] || null;
+      state.panels.btReport = true;
+      state.btTab = "summary";
       if (res.bars?.length && state.market) state.market.bars = res.bars;
       toast(`بک‌تست کامل شد: ${res.backtest.stats.trades} معامله | بازده ${res.backtest.stats.total_return_pct}%`);
     } catch (e) {
@@ -513,15 +561,45 @@
     const spec = state.activeSpec || (strat ? JSON.parse(strat.spec_json) : null);
     const bt = state.backtest;
 
-    // 1. Right Sidebar: Market + Presets + User Strategies
-    const sidebar = el("aside", { style: "display:flex;flex-direction:column;gap:12px" },
-      el("div", { class: "card" },
-        el("div", { class: "card-h" },
-          el("h2", { class: "card-title", text: "انتخاب بازار و نماد زنده" }),
-          state.market?.sessions?.length ? el("span", { class: "pill buy", text: state.market.sessions.join(" / ") }) : el("span", { class: "pill", text: "بازار بسته" })
+    const accCard = (key, title, badgeNode, bodyNodes) => {
+      const open = state.panels[key];
+      return el("div", { class: "card" },
+        el("button", {
+          type: "button",
+          class: "acc-head",
+          onClick: () => { state.panels[key] = !open; render(); },
+        },
+          el("div", { class: "row" },
+            el("h2", { class: "card-title", text: title }),
+            badgeNode || null
+          ),
+          el("span", { class: "muted xs", text: open ? "▾" : "▸" })
         ),
-        el("div", { class: "list-col" },
-          ...state.instruments.map((inst) =>
+        open ? el("div", { style: "display:flex;flex-direction:column;gap:8px" }, ...bodyNodes.filter(Boolean)) : null
+      );
+    };
+
+    const cats = ["همه", "فارکس", "کالا", "کریپتو", "شاخص"];
+    const catMatch = (c) => {
+      if (state.symCat === "همه") return true;
+      if (state.symCat === "کالا") return c === "فلزات" || c === "انرژی";
+      return c === state.symCat;
+    };
+
+    // 1. Right Sidebar: Collapsible Accordions (Watchlist, Presets, Strategies)
+    const sidebar = state.showRightPanel ? el("aside", { style: "display:flex;flex-direction:column;gap:10px" },
+      accCard("market", "نمادها", state.market?.sessions?.length ? el("span", { class: "pill buy xs", text: state.market.sessions.join(" / ") }) : el("span", { class: "pill xs", text: "بسته" }), [
+        el("div", { class: "quick-chips" },
+          ...cats.map((c) => el("button", {
+            type: "button",
+            class: `chip-btn${state.symCat === c ? " gold" : ""}`,
+            style: state.symCat === c ? "border-color:var(--gold)" : "",
+            text: c,
+            onClick: () => { state.symCat = c; render(); },
+          }))
+        ),
+        el("div", { class: "list-col", style: "max-height:240px" },
+          ...state.instruments.filter((i) => catMatch(i.cat)).map((inst) =>
             el("button", {
               type: "button",
               class: `item-btn${state.symbol === inst.symbol ? " active" : ""}`,
@@ -534,38 +612,29 @@
             },
               el("div", { class: "row between" },
                 el("strong", { text: inst.name_fa }),
-                el("span", { class: "pill xs", text: inst.cat })
-              ),
-              el("span", { class: "xs muted num", text: inst.symbol })
+                el("span", { class: "xs muted num", text: inst.symbol })
+              )
             )
           )
-        )
-      ),
-      el("div", { class: "card" },
-        el("div", { class: "card-h" },
-          el("h2", { class: "card-title", text: "مدل‌های پیشنهادی پلتفرم" }),
-          el("span", { class: "preset-badge", text: "تاییدشده" })
         ),
-        el("div", { class: "list-col" },
+      ]),
+      accCard("presets", "مدل‌های آماده", el("span", { class: "preset-badge", text: `${state.presets.length}` }), [
+        el("div", { class: "list-col", style: "max-height:240px" },
           ...state.presets.map((p) =>
-            el("div", { class: "item-btn" },
+            el("div", { class: "item-btn", title: p.description },
               el("div", { class: "row between" },
-                el("strong", { class: "small", text: p.name }),
-                el("button", { class: "btn btn-sm btn-primary", text: "کپی و آزمایش", onClick: () => clonePreset(p.id) })
+                el("strong", { class: "xs", text: p.name }),
+                el("button", { class: "btn btn-sm btn-primary", text: "انتخاب", onClick: () => clonePreset(p.id) })
               ),
-              el("span", { class: "xs muted", text: p.description }),
               el("span", { class: "xs gold num", text: `${p.symbol} · ${p.timeframe}` })
             )
           )
-        )
-      ),
-      el("div", { class: "card" },
-        el("div", { class: "card-h" },
-          el("h2", { class: "card-title", text: "استراتژی‌های من" }),
-          state.user.role !== "viewer" ? el("button", { class: "btn btn-sm", text: "+ جدید", onClick: createCustomStrategy }) : null
         ),
+      ]),
+      accCard("myStrats", "استراتژی‌های من", state.user.role !== "viewer" ? el("span", { class: "pill xs", text: `${state.strategies.length}` }) : null, [
+        state.user.role !== "viewer" ? el("button", { type: "button", class: "btn btn-sm", text: "+ ساخت استراتژی خام", onClick: createCustomStrategy }) : null,
         state.strategies.length
-          ? el("div", { class: "list-col" },
+          ? el("div", { class: "list-col", style: "max-height:220px" },
               ...state.strategies.map((s) =>
                 el("button", {
                   type: "button",
@@ -573,21 +642,21 @@
                   onClick: () => selectStrategy(s.id, true),
                 },
                   el("div", { class: "row between" },
-                    el("strong", { class: "small", text: s.name }),
+                    el("strong", { class: "xs", text: s.name }),
                     el("span", { class: "xs num muted", text: `${s.symbol} · ${s.timeframe}` })
                   ),
                   s.last_bt_summary_json ? (() => {
                     try {
                       const sm = JSON.parse(s.last_bt_summary_json);
-                      return el("span", { class: `xs num ${sm.total_return_pct >= 0 ? "good" : "bad"}`, text: `بازده ${sm.total_return_pct}% | PF ${sm.profit_factor} | ${sm.trades} معامله` });
+                      return el("span", { class: `xs num ${sm.total_return_pct >= 0 ? "good" : "bad"}`, text: `${sm.total_return_pct >= 0 ? "+" : ""}${sm.total_return_pct}% | PF ${sm.profit_factor} | ${sm.trades}` });
                     } catch { return null; }
-                  })() : el("span", { class: "xs muted", text: "هنوز بک‌تست نشده" })
+                  })() : null
                 )
               )
             )
-          : el("p", { class: "small muted", text: "هنوز مدلی ندارید؛ یکی از مدل‌های پیشنهادی بالا را کپی کنید یا دکمه «+ جدید» را بزنید." })
-      )
-    );
+          : el("span", { class: "xs muted", text: "از بخش «مدل‌های آماده» یکی را انتخاب کنید." }),
+      ])
+    ) : null;
 
     // 2. Center Stage: Live Chart + Custom Backtest Controls + Results + Trade X-Ray
     const tfs = ["15m", "1h", "4h", "1d"];
@@ -674,11 +743,11 @@
               ))
             ) : null
           ),
-          el("button", { type: "button", class: "btn btn-sm", text: state.autoRefresh ? "زنده: روشن" : "زنده: مکث", onClick: () => { state.autoRefresh = !state.autoRefresh; render(); } }),
-          el("button", { type: "button", class: "btn btn-sm", title: "دانلود تصویر چارت", text: "📷 عکس", onClick: () => chartInst && chartInst.exportPng() }),
-          el("button", { type: "button", class: `btn btn-sm${state.wideChart ? " btn-buy" : ""}`, title: "بستن ستون‌های کناری برای فضای بیشتر چارت", text: state.wideChart ? "نمایش ستون‌ها" : "◧ تمام‌عرض", onClick: () => { state.wideChart = !state.wideChart; render(); if (chartInst) chartInst.scheduleDraw(); } }),
-          el("button", { type: "button", class: `btn btn-sm${state.chartFullscreen ? " btn-buy" : ""}`, title: "تمام‌صفحه (Esc برای خروج)", text: state.chartFullscreen ? "خروج تمام‌صفحه" : "⛶ تمام‌صفحه", onClick: () => { state.chartFullscreen = !state.chartFullscreen; render(); if (chartInst) chartInst.scheduleDraw(); } }),
-          el("button", { type: "button", class: "btn btn-sm", text: "بروزرسانی", onClick: () => loadMarketBars(true) })
+          el("button", { type: "button", class: `btn btn-sm${state.showRightPanel ? " btn-buy" : ""}`, title: "باز/بستن پنل نمادها و مدل‌ها", text: "◨ بازار", onClick: () => { state.showRightPanel = !state.showRightPanel; render(); if (chartInst) chartInst.scheduleDraw(); } }),
+          el("button", { type: "button", class: `btn btn-sm${state.showLeftPanel ? " btn-buy" : ""}`, title: "باز/بستن پنل دستیار هوش مصنوعی", text: "◧ AI", onClick: () => { state.showLeftPanel = !state.showLeftPanel; render(); if (chartInst) chartInst.scheduleDraw(); } }),
+          el("button", { type: "button", class: "btn btn-sm", title: "دانلود تصویر چارت", text: "📷", onClick: () => chartInst && chartInst.exportPng() }),
+          el("button", { type: "button", class: `btn btn-sm${state.chartFullscreen ? " btn-buy" : ""}`, title: "تمام‌صفحه (Esc برای خروج)", text: state.chartFullscreen ? "✕ تمام‌صفحه" : "⛶", onClick: () => { state.chartFullscreen = !state.chartFullscreen; render(); if (chartInst) chartInst.scheduleDraw(); } }),
+          el("button", { type: "button", class: "btn btn-sm", title: "بروزرسانی چارت", text: "↻", onClick: () => loadMarketBars(true) })
         )
       ),
       el("div", { class: "chart-stage" },
@@ -749,63 +818,69 @@
       )
     );
 
-    // Custom Backtest & Risk Parameters Bar
+    // Compact Action Strip + Collapsible Custom Backtest Parameters
     const r = spec?.risk || { initial_capital: 10000, risk_per_trade_pct: 0.5, stop_mult: 1.8, take_profit_rr: 2.5, spread_bps: 0.9, trailing_atr: 0 };
     const btControlsCard = spec ? el("div", { class: "card" },
-      el("div", { class: "card-h" },
-        el("h2", { class: "card-title", text: `پیکربندی بک‌تست و لایوتست — ${strat?.name || ""}` }),
+      el("div", { class: "row between" },
         el("div", { class: "row" },
-          ...[14, 30, 90, 180, 365].map((d) => el("button", {
+          el("button", { type: "button", class: "btn btn-primary", disabled: state.busy.backtest, text: state.busy.backtest ? "در حال تست..." : "اجرای بک‌تست سفارشی", onClick: () => runCustomBacktest() }),
+          state.user.role !== "viewer" ? el("button", { type: "button", class: "btn btn-buy", disabled: state.busy.live, text: state.busy.live ? "در حال ثبت..." : "شروع لایو تست (۷۲س)", onClick: () => startLiveRunFromActive(72) }) : null,
+          state.user.role !== "viewer" ? el("button", { type: "button", class: "btn btn-sm", text: "ذخیره مدل", onClick: saveActiveSpec }) : null
+        ),
+        el("div", { class: "row" },
+          ...[30, 90, 180, 365].map((d) => el("button", {
             type: "button", class: "btn btn-sm", text: `${d} روز`,
             onClick: () => { setDatePreset(d); render(); },
           })),
-          state.user.role !== "viewer" ? el("button", { type: "button", class: "btn btn-sm", text: "ذخیره مدل", onClick: saveActiveSpec }) : null
+          el("button", {
+            type: "button",
+            class: `btn btn-sm${state.panels.btConfig ? " btn-buy" : ""}`,
+            text: state.panels.btConfig ? "بستن تنظیمات ▴" : "تنظیمات زمان و ریسک ▾",
+            onClick: () => { state.panels.btConfig = !state.panels.btConfig; render(); },
+          })
         )
       ),
-      el("div", { class: "grid-4" },
-        el("div", { class: "field" },
-          el("label", { text: "شروع بازه زمانی (UTC)" }),
-          el("input", { type: "datetime-local", class: "inp ltr", value: dateStartVal, onChange: (e) => { dateStartVal = e.target.value; } })
+      state.panels.btConfig ? el("div", { style: "display:flex;flex-direction:column;gap:8px;padding-top:6px;border-top:1px solid var(--line)" },
+        el("div", { class: "grid-4" },
+          el("div", { class: "field" },
+            el("label", { text: "شروع (UTC)" }),
+            el("input", { type: "datetime-local", class: "inp ltr", value: dateStartVal, onChange: (e) => { dateStartVal = e.target.value; } })
+          ),
+          el("div", { class: "field" },
+            el("label", { text: "پایان (UTC)" }),
+            el("input", { type: "datetime-local", class: "inp ltr", value: dateEndVal, onChange: (e) => { dateEndVal = e.target.value; } })
+          ),
+          el("div", { class: "field" },
+            el("label", { text: "سرمایه ($)" }),
+            el("input", { type: "number", class: "inp ltr", value: r.initial_capital, min: 100, step: 100, onInput: (e) => { spec.risk.initial_capital = Number(e.target.value) || 10000; } })
+          ),
+          el("div", { class: "field" },
+            el("label", { text: "ریسک (%)" }),
+            el("input", { type: "number", class: "inp ltr", value: r.risk_per_trade_pct, min: 0.1, max: 5, step: 0.1, onInput: (e) => { spec.risk.risk_per_trade_pct = Number(e.target.value) || 0.5; } })
+          )
         ),
-        el("div", { class: "field" },
-          el("label", { text: "پایان بازه زمانی (UTC)" }),
-          el("input", { type: "datetime-local", class: "inp ltr", value: dateEndVal, onChange: (e) => { dateEndVal = e.target.value; } })
-        ),
-        el("div", { class: "field" },
-          el("label", { text: "سرمایه اولیه ($)" }),
-          el("input", { type: "number", class: "inp ltr", value: r.initial_capital, min: 100, step: 100, onInput: (e) => { spec.risk.initial_capital = Number(e.target.value) || 10000; } })
-        ),
-        el("div", { class: "field" },
-          el("label", { text: "ریسک هر معامله (%)" }),
-          el("input", { type: "number", class: "inp ltr", value: r.risk_per_trade_pct, min: 0.1, max: 5, step: 0.1, onInput: (e) => { spec.risk.risk_per_trade_pct = Number(e.target.value) || 0.5; } })
-        ),
-        el("div", { class: "field" },
-          el("label", { text: "ضریب حد ضرر (ATR)" }),
-          el("input", { type: "number", class: "inp ltr", value: r.stop_mult, min: 0.4, max: 8, step: 0.1, onInput: (e) => { spec.risk.stop_mult = Number(e.target.value) || 1.8; } })
-        ),
-        el("div", { class: "field" },
-          el("label", { text: "نسبت تارگت (R:R)" }),
-          el("input", { type: "number", class: "inp ltr", value: r.take_profit_rr, min: 0.8, max: 12, step: 0.1, onInput: (e) => { spec.risk.take_profit_rr = Number(e.target.value) || 2.5; } })
-        ),
-        el("div", { class: "field" },
-          el("label", { text: "اسپرد + هزینه (bps)" }),
-          el("input", { type: "number", class: "inp ltr", value: r.spread_bps, min: 0, max: 50, step: 0.1, onInput: (e) => { spec.risk.spread_bps = Number(e.target.value) || 0.9; } })
-        ),
-        el("div", { class: "field" },
-          el("label", { text: "حد ضرر متحرک (ATR)" }),
-          el("input", { type: "number", class: "inp ltr", value: r.trailing_atr || 0, min: 0, max: 6, step: 0.2, onInput: (e) => { spec.risk.trailing_atr = Number(e.target.value) || 0; } })
+        el("div", { class: "grid-4" },
+          el("div", { class: "field" },
+            el("label", { text: "حد ضرر (ATR)" }),
+            el("input", { type: "number", class: "inp ltr", value: r.stop_mult, min: 0.4, max: 8, step: 0.1, onInput: (e) => { spec.risk.stop_mult = Number(e.target.value) || 1.8; } })
+          ),
+          el("div", { class: "field" },
+            el("label", { text: "تارگت (R:R)" }),
+            el("input", { type: "number", class: "inp ltr", value: r.take_profit_rr, min: 0.8, max: 12, step: 0.1, onInput: (e) => { spec.risk.take_profit_rr = Number(e.target.value) || 2.5; } })
+          ),
+          el("div", { class: "field" },
+            el("label", { text: "اسپرد (bps)" }),
+            el("input", { type: "number", class: "inp ltr", value: r.spread_bps, min: 0, max: 50, step: 0.1, onInput: (e) => { spec.risk.spread_bps = Number(e.target.value) || 0.9; } })
+          ),
+          el("div", { class: "field" },
+            el("label", { text: "تریلینگ (ATR)" }),
+            el("input", { type: "number", class: "inp ltr", value: r.trailing_atr || 0, min: 0, max: 6, step: 0.2, onInput: (e) => { spec.risk.trailing_atr = Number(e.target.value) || 0; } })
+          )
         )
-      ),
-      el("div", { class: "row between" },
-        el("span", { class: "xs muted", text: "مدل‌سازی دقیق روی کندل‌های بسته‌شده، پر شدن سفارش در بازشدن کندل بعدی + اسپرد و اسلیپیج واقعی." }),
-        el("div", { class: "row" },
-          el("button", { type: "button", class: "btn btn-primary", disabled: state.busy.backtest, text: state.busy.backtest ? "در حال شبیه‌سازی..." : "اجرای بک‌تست سفارشی", onClick: () => runCustomBacktest() }),
-          state.user.role !== "viewer" ? el("button", { type: "button", class: "btn btn-buy", disabled: state.busy.live, text: state.busy.live ? "در حال ثبت..." : "شروع لایو تست (۷۲ ساعته)", onClick: () => startLiveRunFromActive(72) }) : null
-        )
-      )
+      ) : null
     ) : null;
 
-    // Backtest Metrics + Trade X-Ray Card
+    // Collapsible Tabbed Backtest Results Card
     let btReportCard = null;
     if (bt && bt.stats) {
       const s = bt.stats;
@@ -813,50 +888,40 @@
       const trades = bt.trades || [];
       const sel = state.selectedTrade || trades[trades.length - 1] || null;
 
-      btReportCard = el("div", { class: "card" },
-        el("div", { class: "card-h" },
-          el("h2", { class: "card-title", text: `گزارش عملکرد بک‌تست (${s.trades} معامله)` }),
+      btReportCard = accCard("btReport", `نتایج بک‌تست (${s.trades} معامله)`, el("span", { class: `pill ${s.total_return_pct >= 0 ? "buy" : "sell"} num`, text: `${s.total_return_pct >= 0 ? "+" : ""}${s.total_return_pct}% | PF ${s.profit_factor}` }), [
+        el("div", { class: "row between" },
+          el("div", { class: "subtabs", style: "max-width:340px" },
+            ...[
+              ["summary", "خلاصه و نمودار"],
+              ["trades", `معاملات (${trades.length})`],
+              ["xray", "دلایل معامله"],
+            ].map(([tid, tlbl]) => el("button", {
+              type: "button",
+              class: `subtab${state.btTab === tid ? " active" : ""}`,
+              text: tlbl,
+              onClick: () => { state.btTab = tid; render(); },
+            }))
+          ),
           el("span", { class: "xs num muted", text: `${fmtDateFa(bt.start_ts)} → ${fmtDateFa(bt.end_ts)}` })
         ),
-        el("div", { class: "kpi-strip" },
-          el("div", { class: "kpi-box" }, el("span", { text: "بازده کل" }), el("b", { class: `num ${s.total_return_pct >= 0 ? "good" : "bad"}`, text: `${s.total_return_pct >= 0 ? "+" : ""}${s.total_return_pct}%` })),
-          el("div", { class: "kpi-box" }, el("span", { text: "نرخ برد" }), el("b", { class: "num", text: `${s.win_rate}%` })),
-          el("div", { class: "kpi-box" }, el("span", { text: "فاکتور سود (PF)" }), el("b", { class: `num ${s.profit_factor >= 1.2 ? "good" : ""}`, text: s.profit_factor })),
-          el("div", { class: "kpi-box" }, el("span", { text: "بیشینه افت" }), el("b", { class: "num bad", text: `${s.max_dd_pct}%` })),
-          el("div", { class: "kpi-box" }, el("span", { text: "میانگین R" }), el("b", { class: `num ${s.avg_r >= 0 ? "good" : "bad"}`, text: `${s.avg_r >= 0 ? "+" : ""}${s.avg_r}R` })),
-          el("div", { class: "kpi-box" }, el("span", { text: "شارپ سالانه" }), el("b", { class: "num", text: s.sharpe })),
-          el("div", { class: "kpi-box" }, el("span", { text: "IS vs OOS (R)" }), el("b", { class: "num", text: `${s.is_avg_r} / ${s.oos_avg_r}` })),
-          mc ? el("div", { class: "kpi-box" }, el("span", { text: "مونت‌کارلو (احتمال ضرر)" }), el("b", { class: `num ${mc.p_loss_pct < 25 ? "good" : "warn"}`, text: `${mc.p_loss_pct}% (میانه +${mc.median_return_pct}%)` })) : null
-        ),
-        buildEquitySvg(bt.equity || []),
-        sel ? el("div", { class: "xray-box" },
-          el("div", { class: "row between" },
-            el("strong", { text: `کالبدشکافی معامله انتخابی (${sel.id}) — کلیک روی هر سطر جدول برای زوم روی چارت` }),
-            el("span", { class: `pill ${sel.pnl_usd >= 0 ? "buy" : "sell"} num`, text: `${sel.side} | ${sel.pnl_usd >= 0 ? "+" : ""}${fmtMoney(sel.pnl_usd)} (${sel.r_multiple >= 0 ? "+" : ""}${sel.r_multiple}R)` })
+        state.btTab === "summary" ? el("div", { style: "display:flex;flex-direction:column;gap:8px" },
+          el("div", { class: "kpi-strip" },
+            el("div", { class: "kpi-box" }, el("span", { text: "بازده کل" }), el("b", { class: `num ${s.total_return_pct >= 0 ? "good" : "bad"}`, text: `${s.total_return_pct >= 0 ? "+" : ""}${s.total_return_pct}%` })),
+            el("div", { class: "kpi-box" }, el("span", { text: "نرخ برد" }), el("b", { class: "num", text: `${s.win_rate}%` })),
+            el("div", { class: "kpi-box" }, el("span", { text: "فاکتور سود" }), el("b", { class: `num ${s.profit_factor >= 1.2 ? "good" : ""}`, text: s.profit_factor })),
+            el("div", { class: "kpi-box" }, el("span", { text: "بیشینه افت" }), el("b", { class: "num bad", text: `${s.max_dd_pct}%` })),
+            el("div", { class: "kpi-box" }, el("span", { text: "میانگین R" }), el("b", { class: `num ${s.avg_r >= 0 ? "good" : "bad"}`, text: `${s.avg_r >= 0 ? "+" : ""}${s.avg_r}R` })),
+            el("div", { class: "kpi-box" }, el("span", { text: "شارپ" }), el("b", { class: "num", text: s.sharpe })),
+            mc ? el("div", { class: "kpi-box" }, el("span", { text: "ریسک مونت‌کارلو" }), el("b", { class: `num ${mc.p_loss_pct < 25 ? "good" : "warn"}`, text: `${mc.p_loss_pct}%` })) : null
           ),
-          el("div", { class: "grid-4 xs" },
-            el("div", null, el("span", { class: "muted", text: "ورود: " }), el("b", { class: "num", text: `${fmtPx(sel.entry)} (${fmtDateFa(sel.entry_time)})` })),
-            el("div", null, el("span", { class: "muted", text: "خروج: " }), el("b", { class: "num", text: `${fmtPx(sel.exit)} (${fmtDateFa(sel.exit_time)})` })),
-            el("div", null, el("span", { class: "muted", text: "حد ضرر / تارگت: " }), el("b", { class: "num", text: `${fmtPx(sel.stop0)} / ${fmtPx(sel.tp2)}` })),
-            el("div", null, el("span", { class: "muted", text: "MFE / MAE: " }), el("b", { class: "num", text: `+${sel.mfe_r}R / ${sel.mae_r}R` }))
-          ),
-          el("div", null,
-            el("div", { class: "xs gold", style: "margin-bottom:4px;font-weight:700", text: "دلایل دقیق باز شدن معامله:" }),
-            el("div", { class: "row" },
-              ...(sel.entry_reasons_fa || ["سیگنال مطابق قوانین"]).map((rs) => el("span", { class: "reason-tag", text: rs }))
-            )
-          ),
-          el("div", null,
-            el("div", { class: "xs cyan", style: "margin-bottom:2px;font-weight:700", text: "دلیل بسته شدن:" }),
-            el("div", { class: "reason-tag", text: sel.exit_reason_fa || sel.reason_exit })
-          )
+          buildEquitySvg(bt.equity || [])
         ) : null,
-        trades.length ? el("div", { class: "scroll-x", style: "max-height:260px" },
+        state.btTab === "trades" && trades.length ? el("div", { class: "scroll-x", style: "max-height:280px" },
           el("table", { class: "tbl" },
             el("thead", null, el("tr", null,
-              el("th", { text: "جهت" }), el("th", { text: "زمان ورود" }), el("th", { text: "ورود" }),
-              el("th", { text: "زمان خروج" }), el("th", { text: "خروج" }), el("th", { text: "نتیجه" }),
-              el("th", { text: "سود/زیان" }), el("th", { text: "دلیل خلاصه" })
+              el("th", { text: "جهت" }), el("th", { text: "ورود" }), el("th", { text: "قیمت" }),
+              el("th", { text: "خروج" }), el("th", { text: "قیمت" }), el("th", { text: "نتیجه" }),
+              el("th", { text: "سود/زیان" }), el("th", { text: "دلیل" })
             )),
             el("tbody", null,
               ...trades.slice().reverse().slice(0, 80).map((tr) =>
@@ -864,6 +929,7 @@
                   class: `clickable${state.selectedTrade?.id === tr.id ? " selected" : ""}`,
                   onClick: () => {
                     state.selectedTrade = tr;
+                    state.btTab = "xray";
                     render();
                     if (chartInst) chartInst.focusTrade(tr);
                   },
@@ -875,92 +941,196 @@
                   el("td", { class: "num", text: fmtPx(tr.exit) }),
                   el("td", { class: `num ${tr.r_multiple >= 0 ? "good" : "bad"}`, text: `${tr.r_multiple >= 0 ? "+" : ""}${tr.r_multiple}R` }),
                   el("td", { class: `num ${tr.pnl_usd >= 0 ? "good" : "bad"}`, text: fmtMoney(tr.pnl_usd) }),
-                  el("td", { class: "xs muted", text: String(tr.exit_reason_fa || tr.reason_exit).slice(0, 38) })
+                  el("td", { class: "xs muted", text: String(tr.exit_reason_fa || tr.reason_exit).slice(0, 34) })
                 )
               )
             )
           )
-        ) : null
-      );
+        ) : null,
+        state.btTab === "xray" && sel ? el("div", { class: "xray-box" },
+          el("div", { class: "row between" },
+            el("strong", { text: `معامله ${sel.id}` }),
+            el("span", { class: `pill ${sel.pnl_usd >= 0 ? "buy" : "sell"} num`, text: `${sel.side} | ${sel.pnl_usd >= 0 ? "+" : ""}${fmtMoney(sel.pnl_usd)} (${sel.r_multiple >= 0 ? "+" : ""}${sel.r_multiple}R)` })
+          ),
+          el("div", { class: "grid-4 xs" },
+            el("div", null, el("span", { class: "muted", text: "ورود: " }), el("b", { class: "num", text: `${fmtPx(sel.entry)} (${fmtDateFa(sel.entry_time)})` })),
+            el("div", null, el("span", { class: "muted", text: "خروج: " }), el("b", { class: "num", text: `${fmtPx(sel.exit)} (${fmtDateFa(sel.exit_time)})` })),
+            el("div", null, el("span", { class: "muted", text: "SL / TP: " }), el("b", { class: "num", text: `${fmtPx(sel.stop0)} / ${fmtPx(sel.tp2)}` })),
+            el("div", null, el("span", { class: "muted", text: "MFE / MAE: " }), el("b", { class: "num", text: `+${sel.mfe_r}R / ${sel.mae_r}R` }))
+          ),
+          el("div", { class: "row" },
+            ...(sel.entry_reasons_fa || []).map((rs) => el("span", { class: "reason-tag", text: rs }))
+          ),
+          el("div", { class: "reason-tag", text: sel.exit_reason_fa || sel.reason_exit })
+        ) : null,
+      ]);
     }
 
-    const centerCol = el("div", { style: "display:flex;flex-direction:column;gap:12px" },
-      chartCard, btControlsCard, btReportCard
-    );
-
-    // 3. Left Column: Conversational AI Co-Builder + Current Spec Inspector
-    let chatInputVal = "";
-    const prompts = [
-      "استراتژی پولبک EMA200 و RSI بساز و بک‌تست ۹۰ روزه بگیر",
-      "مدل شکست دانچیان روی طلا ۱ ساعته بساز",
-      "نتایج بک‌تست را تحلیل کن و برای کاهش افت سرمایه بهینه کن",
-      "با همین تنظیمات لایو تست شروع کن",
-    ];
-    const aiCol = el("aside", { class: "ws-ai-col", style: "display:flex;flex-direction:column;gap:12px" },
-      el("div", { class: "card" },
-        el("div", { class: "card-h" },
-          el("h2", { class: "card-title", text: "گفتگو با هوش مصنوعی (طراح مشترک استراتژی)" }),
-          el("span", { class: "pill gold xs", text: "متصل به موتور بک‌تست" })
+    const rulesCard = spec ? accCard("rules", "قوانین مدل فعلی", el("span", { class: "pill xs", text: `${spec.direction === "long" ? "فقط خرید" : spec.direction === "short" ? "فقط فروش" : "دوطرفه"} · ${spec.entry?.logic || "AND"}` }), [
+      el("div", { class: "grid-2 xs" },
+        el("div", null,
+          el("strong", { class: "good", text: "خرید (Long)" }),
+          el("ul", { style: "margin:4px 0;padding-inline-start:16px" }, ...(spec.entry?.long || []).map((rl) => el("li", { class: "num", text: `${rl.left} ${rl.op} ${rl.right}` })))
         ),
-        el("div", { id: "chat-scroll", class: "chat-box" },
-          state.chatMessages.length
-            ? state.chatMessages.map((m) =>
-                el("div", { class: `msg ${m.role === "user" ? "user" : "assistant"}` },
-                  el("div", { text: m.content }),
-                  m.proposed_spec_json ? el("div", { class: "row", style: "margin-top:6px" },
-                    el("span", { class: "pill gold xs", text: "پیشنهاد جدید استراتژی اعمال شد" })
-                  ) : null
-                )
-              )
-            : el("div", { class: "muted small", text: "سلام! من دستیار طراحی استراتژی هستم. نماد، تایم‌فریم، اندیکاتورها (EMA، RSI، بولینگر، دانچیان، MACD، پین‌بار) و میزان ریسک دلخواهت را به فارسی بنویس تا مدل را بسازم، اصلاح کنم، بک‌تست بگیرم یا لایو تست شروع کنم." })
-        ),
-        el("div", { class: "quick-chips" },
-          ...prompts.map((pr) => el("button", { type: "button", class: "chip-btn", text: pr, onClick: () => sendChat(pr) }))
-        ),
-        el("form", {
-          class: "row",
-          onSubmit: (e) => {
-            e.preventDefault();
-            const txt = chatInputVal;
-            chatInputVal = "";
-            sendChat(txt);
-          },
-        },
-          el("input", {
-            id: "ai-chat-input",
-            class: "inp",
-            style: "flex:1",
-            placeholder: "دستور یا سوال خود را بنویسید (مثلا: ریسک را ۰.۳٪ کن و روی بیتکوین ۹۰ روز بک‌تست بگیر)...",
-            disabled: state.busy.chat || !state.activeStrategyId || state.user.role === "viewer",
-            onInput: (e) => { chatInputVal = e.target.value; },
-          }),
-          el("button", {
-            type: "submit",
-            class: "btn btn-primary",
-            disabled: state.busy.chat || !state.activeStrategyId || state.user.role === "viewer",
-            text: state.busy.chat ? "..." : "ارسال",
-          })
+        el("div", null,
+          el("strong", { class: "bad", text: "فروش (Short)" }),
+          el("ul", { style: "margin:4px 0;padding-inline-start:16px" }, ...(spec.entry?.short || []).map((rl) => el("li", { class: "num", text: `${rl.left} ${rl.op} ${rl.right}` })))
         )
       ),
-      spec ? el("div", { class: "card" },
-        el("div", { class: "card-h" },
-          el("h2", { class: "card-title", text: "خلاصه قوانین و ساختار فعال" }),
-          el("span", { class: "pill xs", text: `${spec.direction === "long" ? "فقط خرید" : spec.direction === "short" ? "فقط فروش" : "دوطرفه"} · ${spec.entry?.logic || "AND"}` })
-        ),
-        el("div", { class: "xs" },
-          el("strong", { class: "good", text: "قوانین خرید (Long):" }),
-          el("ul", { style: "margin:4px 0 8px;padding-inline-start:18px" },
-            ...(spec.entry?.long || []).map((rl) => el("li", { class: "num", text: `${rl.left} ${rl.op} ${rl.right}` }))
-          ),
-          el("strong", { class: "bad", text: "قوانین فروش (Short):" }),
-          el("ul", { style: "margin:4px 0 0;padding-inline-start:18px" },
-            ...(spec.entry?.short || []).map((rl) => el("li", { class: "num", text: `${rl.left} ${rl.op} ${rl.right}` }))
-          )
-        )
-      ) : null
+    ]) : null;
+
+    const centerCol = el("div", { style: "display:flex;flex-direction:column;gap:10px" },
+      chartCard, btControlsCard, btReportCard, rulesCard
     );
 
-    return el("div", { class: `ws-grid${state.wideChart ? " ws-wide" : ""}` }, sidebar, centerCol, aiCol);
+    // 3. Left Column: AI Strategy Co-Builder + Command Recipes + Saved Prompts
+    let chatInputVal = "";
+    let newPrmTitle = "";
+    let newPrmText = "";
+    const commandCatalog = [
+      ["ساخت مدل", "پولبک EMA200 و RSI", "استراتژی پولبک EMA200 و RSI بساز و /backtest 90d بگیر"],
+      ["ساخت مدل", "شکست دانچیان طلا", "مدل شکست دانچیان روی طلا ۱ ساعته بساز و /backtest 90d بگیر"],
+      ["ساخت مدل", "تقاطع مکدی + EMA", "استراتژی تقاطع مکدی و EMA9/20 روی بیتکوین بساز"],
+      ["اسکالپ / نوسان", "/scalp", "/scalp"],
+      ["اسکالپ / نوسان", "/swing", "/swing"],
+      ["آزمون و بهینه‌سازی", "/backtest 90d", "/backtest 90d"],
+      ["آزمون و بهینه‌سازی", "/optimize", "/optimize"],
+      ["آزمون و بهینه‌سازی", "/explain", "/explain"],
+      ["آزمون و بهینه‌سازی", "/live (شروع لایو)", "/live"],
+    ];
+
+    const aiCol = state.showLeftPanel ? el("aside", { class: "ws-ai-col", style: "display:flex;flex-direction:column;gap:10px" },
+      el("div", { class: "card" },
+        el("div", { class: "card-h" },
+          el("h2", { class: "card-title", text: "دستیار هوشمند AI" }),
+          el("div", { class: "row" },
+            el("span", { class: `pill xs ${state.sysStatus?.ai_mode === "external_llm" ? "buy" : "gold"}`, text: state.sysStatus?.ai_mode === "external_llm" ? state.sysStatus.ai_provider : "موتور داخلی" }),
+            state.chatMessages.length ? el("button", { type: "button", class: "btn btn-sm", title: "پاک کردن تاریخچه چت", text: "🗑", onClick: clearChatHistory }) : null
+          )
+        ),
+        el("div", { class: "subtabs" },
+          ...[
+            ["chat", "گفتگو"],
+            ["commands", "دستورات /"],
+            ["saved", `ذخیره‌شده (${state.savedPrompts.length})`],
+          ].map(([tid, tlbl]) => el("button", {
+            type: "button",
+            class: `subtab${state.aiSubTab === tid ? " active" : ""}`,
+            text: tlbl,
+            onClick: () => { state.aiSubTab = tid; render(); },
+          }))
+        ),
+        state.aiSubTab === "chat" ? el("div", { style: "display:flex;flex-direction:column;gap:8px" },
+          el("div", { id: "chat-scroll", class: "chat-box" },
+            ...(state.chatMessages.length
+              ? state.chatMessages.map((m) =>
+                  el("div", { class: `msg ${m.role === "user" ? "user" : "assistant"}` },
+                    el("div", { text: m.content }),
+                    m.proposed_spec_json ? el("div", { class: "row", style: "margin-top:6px" },
+                      el("span", { class: "pill gold xs", text: "مدل بروزرسانی شد" })
+                    ) : null
+                  )
+                )
+              : [el("div", { class: "muted xs", text: "درخواست خود را بنویسید یا از تب «دستورات /» یکی را انتخاب کنید." })])
+          ),
+          el("form", {
+            class: "row",
+            onSubmit: (e) => {
+              e.preventDefault();
+              const txt = chatInputVal;
+              chatInputVal = "";
+              sendChat(txt);
+            },
+          },
+            el("input", {
+              id: "ai-chat-input",
+              class: "inp",
+              style: "flex:1",
+              placeholder: "دستور یا /backtest ، /optimize ، /live ...",
+              disabled: state.busy.chat || !state.activeStrategyId || state.user.role === "viewer",
+              onInput: (e) => { chatInputVal = e.target.value; },
+            }),
+            el("button", {
+              type: "button",
+              class: "btn btn-sm",
+              title: "ذخیره این دستور در لیست محبوب‌ها",
+              disabled: !state.activeStrategyId || state.user.role === "viewer",
+              text: "★",
+              onClick: () => {
+                const inp = document.getElementById("ai-chat-input");
+                const txt = (inp?.value || chatInputVal || "").trim();
+                if (!txt) { toast("ابتدا متنی در کادر بنویسید", true); return; }
+                savePromptItem(txt.slice(0, 32), txt, "custom");
+              },
+            }),
+            el("button", {
+              type: "submit",
+              class: "btn btn-primary btn-sm",
+              disabled: state.busy.chat || !state.activeStrategyId || state.user.role === "viewer",
+              text: state.busy.chat ? "..." : "ارسال",
+            })
+          )
+        ) : null,
+        state.aiSubTab === "commands" ? el("div", { class: "list-col", style: "max-height:420px" },
+          ...commandCatalog.map(([cat, title, cmdText]) => el("div", { class: "cmd-item" },
+            el("div", { style: "min-width:0" },
+              el("div", { class: "xs gold", text: cat }),
+              el("strong", { class: "xs", text: title })
+            ),
+            el("div", { class: "row" },
+              el("button", {
+                type: "button", class: "btn btn-sm", title: "ذخیره", text: "★",
+                onClick: () => savePromptItem(title, cmdText, "strategy"),
+              }),
+              el("button", {
+                type: "button", class: "btn btn-sm btn-primary", text: "▶ اجرا",
+                onClick: () => { state.aiSubTab = "chat"; sendChat(cmdText); },
+              })
+            )
+          ))
+        ) : null,
+        state.aiSubTab === "saved" ? el("div", { style: "display:flex;flex-direction:column;gap:8px" },
+          el("form", {
+            class: "field",
+            onSubmit: (e) => {
+              e.preventDefault();
+              savePromptItem(newPrmTitle, newPrmText, "custom");
+              newPrmTitle = ""; newPrmText = "";
+            },
+          },
+            el("input", { class: "inp", placeholder: "عنوان کوتاه دستور...", onInput: (e) => { newPrmTitle = e.target.value; } }),
+            el("div", { class: "row" },
+              el("input", { class: "inp", style: "flex:1", placeholder: "متن کامل دستور برای AI...", required: true, onInput: (e) => { newPrmText = e.target.value; } }),
+              el("button", { type: "submit", class: "btn btn-sm btn-primary", text: "+ ذخیره" })
+            )
+          ),
+          state.savedPrompts.length
+            ? el("div", { class: "list-col", style: "max-height:310px" },
+                ...state.savedPrompts.map((sp) => el("div", { class: "cmd-item" },
+                  el("div", { style: "min-width:0;overflow:hidden" },
+                    el("strong", { class: "xs", text: sp.title }),
+                    el("div", { class: "xs muted", style: "text-overflow:ellipsis;overflow:hidden;white-space:nowrap", text: sp.prompt })
+                  ),
+                  el("div", { class: "row" },
+                    el("button", { type: "button", class: "btn btn-sm btn-buy", text: "▶", onClick: () => { state.aiSubTab = "chat"; sendChat(sp.prompt); } }),
+                    el("button", { type: "button", class: "btn btn-sm btn-sell", text: "✕", onClick: () => deletePromptItem(sp.id) })
+                  )
+                ))
+              )
+            : el("span", { class: "xs muted", text: "هنوز دستوری ذخیره نکرده‌اید." })
+        ) : null
+      )
+    ) : null;
+
+    const wsCls = [
+      "ws-grid",
+      !state.showRightPanel && !state.showLeftPanel ? "ws-wide"
+        : !state.showRightPanel ? "ws-no-right"
+        : !state.showLeftPanel ? "ws-no-left"
+        : "",
+    ].filter(Boolean).join(" ");
+
+    return el("div", { class: wsCls }, sidebar, centerCol, aiCol);
   }
 
   function renderLiveTab() {
@@ -1392,8 +1562,7 @@
         el("div", { class: "brand-mark" },
           el("div", { class: "brand-logo", style: "width:34px;height:34px;font-size:.95rem", text: "AI" }),
           el("div", null,
-            el("strong", { style: "font-size:.96rem", text: "پلتفرم معاملاتی عماد" }),
-            el("div", { class: "xs muted", text: "چارت زنده · طراح AI · بک‌تست سفارشی · لایوتست" })
+            el("strong", { style: "font-size:.96rem", text: "پلتفرم معاملاتی عماد" })
           )
         ),
         el("nav", { class: "nav-tabs" },
@@ -1434,12 +1603,57 @@
 
     const body = el("main", { class: "app-body" });
 
-    if (state.user.role === "admin" && state.aiSettings && !state.aiSettings.has_key && !state.bannerDismissed) {
-      body.appendChild(el("div", { class: "banner" },
-        el("span", { text: "دستیار AI اکنون روی موتور کوانت داخلی فعال است. هر زمان آماده بودید از بخش «مدیریت و تنظیمات API» کلید OpenAI / Gemini / Claude / Groq خود را ثبت کنید." }),
-        el("div", { class: "row" },
-          el("button", { class: "btn btn-sm btn-primary", text: "تنظیم API هوش مصنوعی", onClick: () => { state.tab = "admin"; render(); } }),
-          el("button", { class: "btn btn-sm", text: "بستن", onClick: () => { state.bannerDismissed = true; render(); } })
+    // System Mode & Automation Status Strip + Expandable Drawer
+    const sys = state.sysStatus;
+    const isExtAi = sys?.ai_mode === "external_llm";
+    const runningLiveCnt = state.liveRuns.filter((x) => x.status === "running").length;
+    body.appendChild(el("div", { class: "sys-bar" },
+      el("div", { class: "row" },
+        el("span", { class: "pill buy xs" }, el("span", { class: "sys-dot" }), el("span", { text: "اجرا: حساب دمو (Paper)" })),
+        el("span", { class: `pill ${isExtAi ? "buy" : "gold"} xs` }, el("span", { class: `sys-dot ${isExtAi ? "" : "gold"}` }), el("span", { text: isExtAi ? `AI: ${sys.ai_provider}` : "AI: موتور داخلی" })),
+        el("span", { class: `pill ${runningLiveCnt ? "buy" : "cyan"} xs` }, el("span", { class: `sys-dot ${runningLiveCnt ? "" : "muted"}` }), el("span", { text: `اتوماسیون ۵دقیقه‌ای: ${runningLiveCnt} لایو فعال` }))
+      ),
+      el("div", { class: "row" },
+        el("button", {
+          type: "button",
+          class: `btn btn-sm${state.autoRefresh ? " btn-buy" : ""}`,
+          text: state.autoRefresh ? "چارت زنده: ۲۰ثانیه" : "چارت: مکث",
+          onClick: () => { state.autoRefresh = !state.autoRefresh; render(); },
+        }),
+        el("button", {
+          type: "button",
+          class: `btn btn-sm${state.showSysDrawer ? " btn-buy" : ""}`,
+          text: state.showSysDrawer ? "بستن اتوماسیون ▴" : "وضعیت و اتوماسیون ▾",
+          onClick: async () => {
+            state.showSysDrawer = !state.showSysDrawer;
+            if (state.showSysDrawer) state.sysStatus = await api("/api/system/status").catch(() => state.sysStatus);
+            render();
+          },
+        })
+      )
+    ));
+
+    if (state.showSysDrawer) {
+      body.appendChild(el("div", { class: "sys-drawer" },
+        el("div", { class: "sys-tile" },
+          el("span", { class: "xs muted", text: "حالت هوش مصنوعی" }),
+          el("strong", { class: "small", text: isExtAi ? `${sys.ai_provider} (${sys.ai_model})` : "موتور کوانت فارسی داخلی" }),
+          state.user.role === "admin" ? el("button", { type: "button", class: "btn btn-sm", text: "تنظیم کلید API", onClick: () => { state.tab = "admin"; state.showSysDrawer = false; render(); } }) : null
+        ),
+        el("div", { class: "sys-tile" },
+          el("span", { class: "xs muted", text: "چرخه کرون کلودفلر" }),
+          el("strong", { class: "small num", text: sys?.cron_schedule || "*/5 * * * *" }),
+          el("span", { class: "xs muted", text: `آخرین پایش لایو: ${sys?.last_live_check_at ? fmtDateFa(sys.last_live_check_at) : "هنوز اجرا نشده"}` })
+        ),
+        el("div", { class: "sys-tile" },
+          el("span", { class: "xs muted", text: "پایش ربات جهانی (/desk)" }),
+          el("strong", { class: "small", text: sys?.watchdog ? `تأخیر ${sys.watchdog.stale_min ?? "-"} دقیقه` : "آماده (هر ساعت :۳۵)" }),
+          el("a", { class: "xs", href: "/desk", text: "بازکردن میز رصد ←" })
+        ),
+        el("div", { class: "sys-tile" },
+          el("span", { class: "xs muted", text: "حالت معاملات" }),
+          el("strong", { class: "small good", text: "شبیه‌ساز دمو (بدون ریسک واقعی)" }),
+          el("button", { type: "button", class: "btn btn-sm", text: "مدیریت لایوتست‌ها", onClick: () => { state.tab = "live"; state.showSysDrawer = false; render(); } })
         )
       ));
     }

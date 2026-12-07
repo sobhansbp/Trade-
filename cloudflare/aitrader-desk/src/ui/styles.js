@@ -84,12 +84,30 @@ a{color:var(--gold);text-decoration:none}a:hover{text-decoration:underline}
 .nav-tab.active{background:var(--surface-3);color:var(--gold);box-shadow:inset 0 0 0 1px rgba(245,183,66,.25)}
 
 /* Layout */
-.app-body{max-width:1600px;margin:0 auto;padding:14px 16px 36px;display:flex;flex-direction:column;gap:14px}
-.ws-grid{display:grid;grid-template-columns:255px minmax(0,1fr) 365px;gap:14px;align-items:start}
+.app-body{max-width:1620px;margin:0 auto;padding:10px 14px 32px;display:flex;flex-direction:column;gap:10px}
+.ws-grid{display:grid;grid-template-columns:250px minmax(0,1fr) 365px;gap:12px;align-items:start}
+.ws-grid.ws-no-right{grid-template-columns:minmax(0,1fr) 365px}
+.ws-grid.ws-no-left{grid-template-columns:250px minmax(0,1fr)}
 .ws-grid.ws-wide{grid-template-columns:minmax(0,1fr)}
-.ws-grid.ws-wide aside{display:none!important}
-@media(max-width:1260px){.ws-grid{grid-template-columns:240px minmax(0,1fr)} .ws-ai-col{grid-column:1/-1}}
-@media(max-width:860px){.ws-grid{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:1260px){.ws-grid{grid-template-columns:235px minmax(0,1fr)} .ws-grid.ws-no-right{grid-template-columns:minmax(0,1fr)} .ws-ai-col{grid-column:1/-1}}
+@media(max-width:860px){.ws-grid,.ws-grid.ws-no-right,.ws-grid.ws-no-left{grid-template-columns:minmax(0,1fr)}}
+
+/* System Mode & Automation Strip */
+.sys-bar{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:7px 12px}
+.sys-dot{width:7px;height:7px;border-radius:50%;display:inline-block;background:var(--buy);box-shadow:0 0 8px var(--buy)}
+.sys-dot.gold{background:var(--gold);box-shadow:0 0 8px var(--gold)}
+.sys-dot.muted{background:var(--muted);box-shadow:none}
+.sys-drawer{background:var(--surface-2);border:1px solid var(--line);border-radius:12px;padding:12px;display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:10px}
+.sys-tile{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:10px;display:flex;flex-direction:column;gap:4px}
+
+/* Accordions & Subtabs */
+.acc-head{width:100%;background:transparent;border:0;padding:0;cursor:pointer;display:flex;align-items:center;justify-content:space-between;gap:8px;text-align:right}
+.acc-head:hover .card-title{color:var(--gold)}
+.subtabs{display:flex;gap:4px;background:var(--bg);border:1px solid var(--line);padding:3px;border-radius:9px}
+.subtab{flex:1;border:0;background:transparent;color:var(--muted);padding:5px 8px;border-radius:7px;cursor:pointer;font-size:.77rem;font-weight:700;transition:.14s;white-space:nowrap}
+.subtab.active{background:var(--surface-3);color:var(--gold)}
+.cmd-item{background:var(--surface-2);border:1px solid var(--line);border-radius:9px;padding:7px 9px;display:flex;align-items:center;justify-content:space-between;gap:8px}
+.cmd-item:hover{border-color:var(--gold)}
 
 /* Cards & Controls */
 .card{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:14px;box-shadow:0 4px 16px rgba(0,0,0,.14);display:flex;flex-direction:column;gap:10px}
@@ -147,7 +165,7 @@ a{color:var(--gold);text-decoration:none}a:hover{text-decoration:underline}
 .chart-canvas{width:100%;height:100%;display:block;cursor:crosshair}
 .chart-hud{position:absolute;top:8px;right:10px;left:82px;pointer-events:none;display:flex;flex-wrap:wrap;gap:8px;font-size:.75rem;background:rgba(9,13,20,.74);backdrop-filter:blur(6px);padding:4px 9px;border-radius:8px;border:1px solid rgba(255,255,255,.06);line-height:1.45}
 :root[data-theme="light"] .chart-hud{background:rgba(255,255,255,.88);border-color:rgba(0,0,0,.08)}
-.chart-floating-ctrls{position:absolute;bottom:30px;left:82px;display:flex;gap:4px;z-index:5;background:rgba(16,23,34,.82);border:1px solid var(--line);padding:3px;border-radius:9px;backdrop-filter:blur(6px)}
+.chart-floating-ctrls{position:absolute;top:44px;left:82px;display:flex;gap:3px;z-index:5;background:rgba(16,23,34,.82);border:1px solid var(--line);padding:3px;border-radius:8px;backdrop-filter:blur(6px)}
 :root[data-theme="light"] .chart-floating-ctrls{background:rgba(255,255,255,.9)}
 .chart-popover{position:relative;display:inline-block}
 .popover-panel{position:absolute;top:calc(100% + 6px);left:0;z-index:60;min-width:220px;background:var(--surface);border:1px solid var(--line-strong);border-radius:11px;padding:10px;box-shadow:var(--shadow);display:flex;flex-direction:column;gap:6px}

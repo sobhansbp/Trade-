@@ -373,6 +373,12 @@ export default {
         ).bind(row.id, auth.user.id).all();
         return jsonResp({ messages: msgs.results || [] });
       }
+      if (subRoute === "chat" && method === "DELETE") {
+        await env.DB.prepare(
+          "DELETE FROM strategy_chats WHERE strategy_id = ? AND user_id = ?"
+        ).bind(row.id, auth.user.id).run();
+        return jsonResp({ ok: true });
+      }
 
       if (subRoute === "backtests" && method === "GET") {
         const bts = await env.DB.prepare(
@@ -464,6 +470,67 @@ export default {
         provider_used: aiRes.provider_used,
         model_used: aiRes.model_used,
       });
+    }
+
+    // ---------------------------------------------------------------- System Status & Saved AI Prompts
+    if (path === "/api/system/status" && method === "GET") {
+      const auth = await requireUser(request, env);
+      if (auth.error) return auth.error;
+      const aiCfg = await getAiSettings(env, false);
+      const liveStat = await env.DB.prepare(
+        "SELECT COUNT(*) AS active_cnt, MAX(last_checked_at) AS last_chk FROM live_runs WHERE user_id = ? AND status = 'running'"
+      ).bind(auth.user.id).first();
+      let watchdog = null;
+      if (env.KV) {
+        try {
+          const wRaw = await env.KV.get("watchdog:last_check");
+          if (wRaw) watchdog = JSON.parse(wRaw);
+        } catch {}
+      }
+      return jsonResp({
+        execution_mode: "paper_only",
+        ai_mode: aiCfg.enabled && aiCfg.provider !== "offline_rule" && aiCfg.has_key ? "external_llm" : "offline_quant",
+        ai_provider: aiCfg.provider,
+        ai_model: aiCfg.model || "quant-persian-v1",
+        cron_schedule: "*/5 * * * *",
+        active_live_runs: Number(liveStat?.active_cnt || 0),
+        last_live_check_at: liveStat?.last_chk || null,
+        watchdog,
+      });
+    }
+
+    if (path === "/api/prompts" && method === "GET") {
+      const auth = await requireUser(request, env);
+      if (auth.error) return auth.error;
+      const rows = await env.DB.prepare(
+        "SELECT id, title, prompt, category, usage_count, created_at FROM saved_prompts WHERE user_id = ? ORDER BY created_at DESC LIMIT 60"
+      ).bind(auth.user.id).all();
+      return jsonResp({ prompts: rows.results || [] });
+    }
+
+    if (path === "/api/prompts" && method === "POST") {
+      const auth = await requireUser(request, env);
+      if (auth.error) return auth.error;
+      if (auth.user.role === "viewer") return jsonResp({ error: "حساب بیننده اجازه ذخیره ندارد." }, 403);
+      const body = await readJson(request);
+      const prompt = String(body?.prompt || "").trim().slice(0, 1000);
+      const title = String(body?.title || prompt.slice(0, 42)).trim().slice(0, 80);
+      const category = ["strategy", "backtest", "optimize", "custom"].includes(body?.category) ? body.category : "custom";
+      if (!prompt) return jsonResp({ error: "متن دستور خالی است." }, 400);
+      const id = uid("prm");
+      const now = new Date().toISOString();
+      await env.DB.prepare(
+        "INSERT INTO saved_prompts (id, user_id, title, prompt, category, usage_count, created_at) VALUES (?, ?, ?, ?, ?, 0, ?)"
+      ).bind(id, auth.user.id, title, prompt, category, now).run();
+      return jsonResp({ prompt: { id, title, prompt, category, usage_count: 0, created_at: now } }, 201);
+    }
+
+    const promptMatch = path.match(/^\/api\/prompts\/([a-zA-Z0-9_-]+)$/);
+    if (promptMatch && method === "DELETE") {
+      const auth = await requireUser(request, env);
+      if (auth.error) return auth.error;
+      await env.DB.prepare("DELETE FROM saved_prompts WHERE id = ? AND user_id = ?").bind(promptMatch[1], auth.user.id).run();
+      return jsonResp({ ok: true });
     }
 
     // ---------------------------------------------------------------- Custom Backtest & Comparator

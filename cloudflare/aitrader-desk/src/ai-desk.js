@@ -346,10 +346,42 @@ export async function testAiConnection(env) {
 }
 
 function offlineQuantAssistant(currentSpec, userMessage, latestBt) {
-  const msg = String(userMessage || "");
+  const msg = String(userMessage || "").trim();
   const low = msg.toLowerCase();
+
+  // Handle explicit slash command shortcuts first
+  if (low === "/help" || low === "دستورات") {
+    return {
+      reply: [
+        "دستورات سریع دستیار استراتژی:",
+        "• /backtest 90d — اجرای فوری بک‌تست روی بازه دلخواه (مثلا 30d / 90d / 180d)",
+        "• /live — راه‌اندازی لایو تست زنده روی سرور",
+        "• /optimize — بهینه‌سازی فیلتر روند و کاهش افت سرمایه بر اساس آخرین بک‌تست",
+        "• /explain — توضیح ساده قوانین فعلی و نتایج",
+        "• /risk 0.5 — تنظیم درصد ریسک هر معامله",
+        "• /swing یا /scalp — تغییر سریع ساختار به معاملات نوسانی ۴ ساعته یا اسکالپ ۱۵ دقیقه",
+      ].join("\n"),
+      proposed_spec: null,
+      action: "none",
+      backtest_hint: null,
+      provider_used: "offline_rule",
+      model_used: "quant-persian-v1",
+    };
+  }
+
   const next = JSON.parse(JSON.stringify(currentSpec));
   const changes = [];
+
+  if (low.startsWith("/scalp")) {
+    next.timeframe = "15m";
+    next.risk.time_stop_bars = 36;
+    changes.push("ساختار برای اسکالپ ۱۵ دقیقه (توقف زمانی ۳۶ کندل) تنظیم شد");
+  } else if (low.startsWith("/swing")) {
+    next.timeframe = "4h";
+    next.risk.time_stop_bars = 48;
+    next.risk.take_profit_rr = Math.max(2.5, next.risk.take_profit_rr || 2.5);
+    changes.push("ساختار برای نوسان‌گیری ۴ ساعته تنظیم شد");
+  }
 
   // 1) Symbol intent
   const symMap = [
@@ -499,7 +531,7 @@ function offlineQuantAssistant(currentSpec, userMessage, latestBt) {
   }
 
   // 6) Improve / optimize existing backtest if user asks for diagnosis/improvement
-  if (/بهتر|بهینه|دراوداون|ضرر|اصلاح|تقویت|فیلتر|بهبود/.test(low)) {
+  if (/\/optimize|بهتر|بهینه|دراوداون|ضرر|اصلاح|تقویت|فیلتر|بهبود/.test(low)) {
     const st = latestBt?.stats;
     if (!next.entry.long.some((r) => r.left === "adx14")) {
       next.entry.long.push({ left: "adx14", op: "gt", right: 18 });
@@ -521,16 +553,16 @@ function offlineQuantAssistant(currentSpec, userMessage, latestBt) {
   // 7) Action intent & date range hint
   let action = changes.length ? "propose" : "none";
   let backtestHint = null;
-  const daysMatch = msg.match(/(\d+)\s*(?:روز|day)/i);
-  const monthsMatch = msg.match(/(\d+)\s*(?:ماه|month)/i);
+  const daysMatch = msg.match(/(\d+)\s*(?:روز|day|d\b)/i);
+  const monthsMatch = msg.match(/(\d+)\s*(?:ماه|month|m\b)/i);
   if (daysMatch) backtestHint = { range_days: clamp(daysMatch[1], 3, 730, 90) };
   else if (monthsMatch) backtestHint = { range_days: clamp(Number(monthsMatch[1]) * 30, 7, 730, 90) };
   else if (/هفته|week/.test(low)) backtestHint = { range_days: 14 };
   else if (/امسال|سال/.test(low)) backtestHint = { range_days: 365 };
 
-  if (/لایو\s*تست|روی\s*لایو|اجرای\s*زنده|live\s*test|start\s*live/.test(low)) {
+  if (/^\/live\b|لایو\s*تست|روی\s*لایو|اجرای\s*زنده|live\s*test|start\s*live/.test(low)) {
     action = "start_live";
-  } else if (/بک.?تست|backtest|تست\s*کن|تستش\s*کن|آزمایش\s*کن|شبیه.?سازی/.test(low)) {
+  } else if (/^\/backtest\b|بک.?تست|backtest|تست\s*کن|تستش\s*کن|آزمایش\s*کن|شبیه.?سازی/.test(low)) {
     action = "run_backtest";
   }
 

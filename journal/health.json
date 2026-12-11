@@ -1,22 +1,22 @@
 {
- "updated": "2026-12-10T09:30:35+00:00",
+ "updated": "2026-12-11T03:25:04+00:00",
  "strategy_version": "2.1",
  "market_open": true,
  "symbols": {
   "EURUSD": {
-   "last_h1_bar": "2026-12-10 08:00:00+00:00",
+   "last_h1_bar": "2026-12-11 02:00:00+00:00",
    "ml_skill": 0.0,
    "ml_oof": {
-    "mean_auc": 0.5399,
-    "mean_brier": 0.2739
+    "mean_auc": 0.5361,
+    "mean_brier": 0.279
    },
    "data_health": {
     "symbol": "EURUSD",
     "completed_only": true,
     "errors": [],
-    "h1_bars": 17249,
+    "h1_bars": 17244,
     "dropped_incomplete_h1": 1,
-    "last_h1_bar": "2026-12-10 08:00:00+00:00",
+    "last_h1_bar": "2026-12-11 02:00:00+00:00",
     "peer_ok": true,
     "peer_ticker": "DX-Y.NYB",
     "macro_ok": true,
@@ -33,8 +33,8 @@
      "breakeven10y"
     ],
     "cot_ok": true,
-    "daily_bars": 5974,
-    "last_daily_bar": "2026-12-09 00:00:00+00:00",
+    "daily_bars": 5975,
+    "last_daily_bar": "2026-12-10 00:00:00+00:00",
     "bias_components": [
      "tsmom_ens",
      "ema20_100",
@@ -42,22 +42,22 @@
      "dxy_tsmom20_inv"
     ]
    },
-   "input_hash": "fbd647b064ab"
+   "input_hash": "5cb5d2ac9820"
   },
   "XAUUSD": {
-   "last_h1_bar": "2026-12-10 08:00:00+00:00",
+   "last_h1_bar": "2026-12-11 02:00:00+00:00",
    "ml_skill": 0.0,
    "ml_oof": {
-    "mean_auc": 0.5433,
-    "mean_brier": 0.2882
+    "mean_auc": 0.5428,
+    "mean_brier": 0.2886
    },
    "data_health": {
     "symbol": "XAUUSD",
     "completed_only": true,
     "errors": [],
-    "h1_bars": 13732,
+    "h1_bars": 13749,
     "dropped_incomplete_h1": 1,
-    "last_h1_bar": "2026-12-10 08:00:00+00:00",
+    "last_h1_bar": "2026-12-11 02:00:00+00:00",
     "peer_ok": true,
     "peer_ticker": "SI=F",
     "macro_ok": true,
@@ -74,8 +74,8 @@
      "breakeven10y"
     ],
     "cot_ok": true,
-    "daily_bars": 6595,
-    "last_daily_bar": "2026-12-09 00:00:00+00:00",
+    "daily_bars": 6596,
+    "last_daily_bar": "2026-12-10 00:00:00+00:00",
     "bias_components": [
      "tsmom_ens",
      "ema50_200",
@@ -83,7 +83,7 @@
      "structural_long"
     ]
    },
-   "input_hash": "d8a7b2add1b1"
+   "input_hash": "a39606ab314c"
   }
  },
  "veto_audit": {

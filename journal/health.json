@@ -1,22 +1,22 @@
 {
- "updated": "2026-12-11T20:56:23+00:00",
+ "updated": "2026-12-12T11:08:47+00:00",
  "strategy_version": "2.1",
- "market_open": true,
+ "market_open": false,
  "symbols": {
   "EURUSD": {
-   "last_h1_bar": "2026-12-11 19:00:00+00:00",
+   "last_h1_bar": "2026-12-11 22:00:00+00:00",
    "ml_skill": 0.0,
    "ml_oof": {
-    "mean_auc": 0.5401,
-    "mean_brier": 0.2783
+    "mean_auc": 0.549,
+    "mean_brier": 0.2758
    },
    "data_health": {
     "symbol": "EURUSD",
     "completed_only": true,
     "errors": [],
-    "h1_bars": 17261,
-    "dropped_incomplete_h1": 1,
-    "last_h1_bar": "2026-12-11 19:00:00+00:00",
+    "h1_bars": 17201,
+    "dropped_incomplete_h1": 0,
+    "last_h1_bar": "2026-12-11 22:00:00+00:00",
     "peer_ok": true,
     "peer_ticker": "DX-Y.NYB",
     "macro_ok": true,
@@ -33,8 +33,8 @@
      "breakeven10y"
     ],
     "cot_ok": true,
-    "daily_bars": 5975,
-    "last_daily_bar": "2026-12-10 00:00:00+00:00",
+    "daily_bars": 5976,
+    "last_daily_bar": "2026-12-11 00:00:00+00:00",
     "bias_components": [
      "tsmom_ens",
      "ema20_100",
@@ -42,22 +42,22 @@
      "dxy_tsmom20_inv"
     ]
    },
-   "input_hash": "4d10e95a606b"
+   "input_hash": "f3e84808677a"
   },
   "XAUUSD": {
-   "last_h1_bar": "2026-12-11 19:00:00+00:00",
+   "last_h1_bar": "2026-12-11 21:00:00+00:00",
    "ml_skill": 0.0,
    "ml_oof": {
-    "mean_auc": 0.5389,
-    "mean_brier": 0.2878
+    "mean_auc": 0.5369,
+    "mean_brier": 0.2861
    },
    "data_health": {
     "symbol": "XAUUSD",
     "completed_only": true,
     "errors": [],
-    "h1_bars": 13760,
-    "dropped_incomplete_h1": 1,
-    "last_h1_bar": "2026-12-11 19:00:00+00:00",
+    "h1_bars": 13699,
+    "dropped_incomplete_h1": 0,
+    "last_h1_bar": "2026-12-11 21:00:00+00:00",
     "peer_ok": true,
     "peer_ticker": "SI=F",
     "macro_ok": true,
@@ -74,8 +74,8 @@
      "breakeven10y"
     ],
     "cot_ok": true,
-    "daily_bars": 6596,
-    "last_daily_bar": "2026-12-10 00:00:00+00:00",
+    "daily_bars": 6597,
+    "last_daily_bar": "2026-12-11 00:00:00+00:00",
     "bias_components": [
      "tsmom_ens",
      "ema50_200",
@@ -83,7 +83,7 @@
      "structural_long"
     ]
    },
-   "input_hash": "7700e6bf1052"
+   "input_hash": "ae6a3c63762c"
   }
  },
  "veto_audit": {

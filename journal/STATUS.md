@@ -1,6 +1,6 @@
 # وضعیت حساب دمو (Paper Trading)
 
-آخرین به‌روزرسانی: `2026-12-12T11:08:47+00:00` · شروع: `2026-10-09` · سرمایه اولیه هر دفتر: $10,000
+آخرین به‌روزرسانی: `2026-12-13T13:22:18+00:00` · شروع: `2026-10-09` · سرمایه اولیه هر دفتر: $10,000
 
 | دفتر | موجودی | بازده | افت از سقف |
 |---|---|---|---|
@@ -23,8 +23,10 @@
 
 | نماد | قیمت | تصمیم | سوگیری روزانه | میز ساعتی | اخبار | دلیل |
 |---|---|---|---|---|---|---|
-| EURUSD | 1.0791 | WAIT | -1.00 | -0.046 | +0.00 | H1 desk composite -0.046 does not confirm the daily bias -1.00؛ rollover/thin-liquidity hour |
-| XAUUSD | 3743.7 | WAIT | -0.50 | -0.072 | +0.00 | H1 analyst consensus 47% < 50%؛ rollover/thin-liquidity hour |
+| EURUSD | 1.0791 | WAIT | -1.00 | -0.046 | -0.67 | H1 desk composite -0.046 does not confirm the daily bias -1.00؛ rollover/thin-liquidity hour |
+| XAUUSD | 3743.7 | WAIT | -0.50 | -0.070 | -0.30 | H1 analyst consensus 47% < 50%؛ rollover/thin-liquidity hour |
+
+**جمع‌بندی اخبار (openai/gpt-oss-120b):** تقویت دلار و فشار بر یورو و طلا
 
 ## معاملات بسته‌شده: 31 · برد 48% · میانگین -0.07R · جمع $-136.98
 

@@ -1,5 +1,5 @@
 {
- "updated": "2026-12-12T11:08:47+00:00",
+ "updated": "2026-12-13T13:22:18+00:00",
  "strategy_version": "2.1",
  "market_open": false,
  "symbols": {
@@ -7,14 +7,14 @@
    "last_h1_bar": "2026-12-11 22:00:00+00:00",
    "ml_skill": 0.0,
    "ml_oof": {
-    "mean_auc": 0.549,
-    "mean_brier": 0.2758
+    "mean_auc": 0.5399,
+    "mean_brier": 0.2762
    },
    "data_health": {
     "symbol": "EURUSD",
     "completed_only": true,
     "errors": [],
-    "h1_bars": 17201,
+    "h1_bars": 17264,
     "dropped_incomplete_h1": 0,
     "last_h1_bar": "2026-12-11 22:00:00+00:00",
     "peer_ok": true,
@@ -48,14 +48,14 @@
    "last_h1_bar": "2026-12-11 21:00:00+00:00",
    "ml_skill": 0.0,
    "ml_oof": {
-    "mean_auc": 0.5369,
-    "mean_brier": 0.2861
+    "mean_auc": 0.5349,
+    "mean_brier": 0.2875
    },
    "data_health": {
     "symbol": "XAUUSD",
     "completed_only": true,
     "errors": [],
-    "h1_bars": 13699,
+    "h1_bars": 13739,
     "dropped_incomplete_h1": 0,
     "last_h1_bar": "2026-12-11 21:00:00+00:00",
     "peer_ok": true,
@@ -83,7 +83,7 @@
      "structural_long"
     ]
    },
-   "input_hash": "ae6a3c63762c"
+   "input_hash": "716e723638ac"
   }
  },
  "veto_audit": {

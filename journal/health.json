@@ -1,22 +1,22 @@
 {
- "updated": "2026-12-14T22:25:44+00:00",
+ "updated": "2026-12-15T17:13:24+00:00",
  "strategy_version": "2.1",
  "market_open": true,
  "symbols": {
   "EURUSD": {
-   "last_h1_bar": "2026-12-14 21:00:00+00:00",
+   "last_h1_bar": "2026-12-15 15:00:00+00:00",
    "ml_skill": 0.0,
    "ml_oof": {
-    "mean_auc": 0.5464,
-    "mean_brier": 0.2759
+    "mean_auc": 0.5429,
+    "mean_brier": 0.2755
    },
    "data_health": {
     "symbol": "EURUSD",
     "completed_only": true,
     "errors": [],
-    "h1_bars": 17199,
+    "h1_bars": 17256,
     "dropped_incomplete_h1": 1,
-    "last_h1_bar": "2026-12-14 21:00:00+00:00",
+    "last_h1_bar": "2026-12-15 15:00:00+00:00",
     "peer_ok": true,
     "peer_ticker": "DX-Y.NYB",
     "macro_ok": true,
@@ -33,8 +33,8 @@
      "breakeven10y"
     ],
     "cot_ok": true,
-    "daily_bars": 5976,
-    "last_daily_bar": "2026-12-11 00:00:00+00:00",
+    "daily_bars": 5977,
+    "last_daily_bar": "2026-12-14 00:00:00+00:00",
     "bias_components": [
      "tsmom_ens",
      "ema20_100",
@@ -42,22 +42,22 @@
      "dxy_tsmom20_inv"
     ]
    },
-   "input_hash": "33d40e36f363"
+   "input_hash": "bafa74debbdc"
   },
   "XAUUSD": {
-   "last_h1_bar": "2026-12-14 21:00:00+00:00",
+   "last_h1_bar": "2026-12-15 15:00:00+00:00",
    "ml_skill": 0.0,
    "ml_oof": {
-    "mean_auc": 0.541,
-    "mean_brier": 0.2856
+    "mean_auc": 0.5516,
+    "mean_brier": 0.2824
    },
    "data_health": {
     "symbol": "XAUUSD",
     "completed_only": true,
     "errors": [],
-    "h1_bars": 13676,
-    "dropped_incomplete_h1": 0,
-    "last_h1_bar": "2026-12-14 21:00:00+00:00",
+    "h1_bars": 13733,
+    "dropped_incomplete_h1": 1,
+    "last_h1_bar": "2026-12-15 15:00:00+00:00",
     "peer_ok": true,
     "peer_ticker": "SI=F",
     "macro_ok": true,
@@ -74,8 +74,8 @@
      "breakeven10y"
     ],
     "cot_ok": true,
-    "daily_bars": 6597,
-    "last_daily_bar": "2026-12-11 00:00:00+00:00",
+    "daily_bars": 6598,
+    "last_daily_bar": "2026-12-14 00:00:00+00:00",
     "bias_components": [
      "tsmom_ens",
      "ema50_200",
@@ -83,7 +83,7 @@
      "structural_long"
     ]
    },
-   "input_hash": "066b8cacc4be"
+   "input_hash": "dfa1dace2197"
   }
  },
  "veto_audit": {

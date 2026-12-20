@@ -1,5 +1,5 @@
 {
- "updated": "2026-12-19T01:15:01+00:00",
+ "updated": "2026-12-20T04:56:00+00:00",
  "strategy_version": "2.1",
  "market_open": false,
  "symbols": {
@@ -8,7 +8,7 @@
    "ml_skill": 0.0,
    "ml_oof": {
     "mean_auc": 0.5424,
-    "mean_brier": 0.2704
+    "mean_brier": 0.2683
    },
    "data_health": {
     "symbol": "EURUSD",
@@ -27,18 +27,14 @@
      "vix",
      "spx",
      "eurusd",
-     "gold",
-     "real10y",
-     "us2y",
-     "breakeven10y"
+     "gold"
     ],
     "cot_ok": true,
-    "daily_bars": 5981,
-    "last_daily_bar": "2026-12-18 00:00:00+00:00",
+    "daily_bars": 5982,
+    "last_daily_bar": "2026-12-19 00:00:00+00:00",
     "bias_components": [
      "tsmom_ens",
      "ema20_100",
-     "rates_2y_inv",
      "dxy_tsmom20_inv"
     ]
    },
@@ -48,8 +44,8 @@
    "last_h1_bar": "2026-12-18 21:00:00+00:00",
    "ml_skill": 0.0,
    "ml_oof": {
-    "mean_auc": 0.5555,
-    "mean_brier": 0.2848
+    "mean_auc": 0.5387,
+    "mean_brier": 0.2902
    },
    "data_health": {
     "symbol": "XAUUSD",
@@ -68,10 +64,7 @@
      "vix",
      "spx",
      "eurusd",
-     "gold",
-     "real10y",
-     "us2y",
-     "breakeven10y"
+     "gold"
     ],
     "cot_ok": true,
     "daily_bars": 6602,
@@ -79,11 +72,10 @@
     "bias_components": [
      "tsmom_ens",
      "ema50_200",
-     "real_yield_inv",
      "structural_long"
     ]
    },
-   "input_hash": "2b6dbb61d26d"
+   "input_hash": "39c58f9566d6"
   }
  },
  "veto_audit": {

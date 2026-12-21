@@ -1,22 +1,22 @@
 {
- "updated": "2026-12-21T05:33:08+00:00",
+ "updated": "2026-12-21T15:02:39+00:00",
  "strategy_version": "2.1",
  "market_open": true,
  "symbols": {
   "EURUSD": {
-   "last_h1_bar": "2026-12-21 04:00:00+00:00",
+   "last_h1_bar": "2026-12-21 13:00:00+00:00",
    "ml_skill": 0.0,
    "ml_oof": {
-    "mean_auc": 0.5417,
-    "mean_brier": 0.268
+    "mean_auc": 0.5397,
+    "mean_brier": 0.2669
    },
    "data_health": {
     "symbol": "EURUSD",
     "completed_only": true,
     "errors": [],
-    "h1_bars": 17182,
+    "h1_bars": 17254,
     "dropped_incomplete_h1": 1,
-    "last_h1_bar": "2026-12-21 04:00:00+00:00",
+    "last_h1_bar": "2026-12-21 13:00:00+00:00",
     "peer_ok": true,
     "peer_ticker": "DX-Y.NYB",
     "macro_ok": true,
@@ -27,9 +27,7 @@
      "vix",
      "spx",
      "eurusd",
-     "gold",
-     "us2y",
-     "breakeven10y"
+     "gold"
     ],
     "cot_ok": true,
     "daily_bars": 5981,
@@ -37,26 +35,25 @@
     "bias_components": [
      "tsmom_ens",
      "ema20_100",
-     "rates_2y_inv",
      "dxy_tsmom20_inv"
     ]
    },
-   "input_hash": "3bc310643a0f"
+   "input_hash": "d2a6527b8a23"
   },
   "XAUUSD": {
-   "last_h1_bar": "2026-12-21 02:00:00+00:00",
+   "last_h1_bar": "2026-12-21 14:00:00+00:00",
    "ml_skill": 0.0,
    "ml_oof": {
-    "mean_auc": 0.5465,
-    "mean_brier": 0.2862
+    "mean_auc": 0.5328,
+    "mean_brier": 0.2923
    },
    "data_health": {
     "symbol": "XAUUSD",
     "completed_only": true,
     "errors": [],
-    "h1_bars": 13657,
-    "dropped_incomplete_h1": 1,
-    "last_h1_bar": "2026-12-21 02:00:00+00:00",
+    "h1_bars": 13732,
+    "dropped_incomplete_h1": 0,
+    "last_h1_bar": "2026-12-21 14:00:00+00:00",
     "peer_ok": true,
     "peer_ticker": "SI=F",
     "macro_ok": true,
@@ -67,9 +64,7 @@
      "vix",
      "spx",
      "eurusd",
-     "gold",
-     "us2y",
-     "breakeven10y"
+     "gold"
     ],
     "cot_ok": true,
     "daily_bars": 6602,
@@ -80,7 +75,7 @@
      "structural_long"
     ]
    },
-   "input_hash": "c81c98903206"
+   "input_hash": "e355179a625f"
   }
  },
  "veto_audit": {

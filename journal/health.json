@@ -1,22 +1,22 @@
 {
- "updated": "2026-12-24T10:11:14+00:00",
+ "updated": "2026-12-24T18:00:08+00:00",
  "strategy_version": "2.1",
  "market_open": true,
  "symbols": {
   "EURUSD": {
-   "last_h1_bar": "2026-12-24 09:00:00+00:00",
+   "last_h1_bar": "2026-12-24 16:00:00+00:00",
    "ml_skill": 0.0,
    "ml_oof": {
-    "mean_auc": 0.5452,
-    "mean_brier": 0.2659
+    "mean_auc": 0.5429,
+    "mean_brier": 0.2676
    },
    "data_health": {
     "symbol": "EURUSD",
     "completed_only": true,
     "errors": [],
-    "h1_bars": 17250,
+    "h1_bars": 17194,
     "dropped_incomplete_h1": 1,
-    "last_h1_bar": "2026-12-24 09:00:00+00:00",
+    "last_h1_bar": "2026-12-24 16:00:00+00:00",
     "peer_ok": true,
     "peer_ticker": "DX-Y.NYB",
     "macro_ok": true,
@@ -42,22 +42,22 @@
      "dxy_tsmom20_inv"
     ]
    },
-   "input_hash": "66831a7d655c"
+   "input_hash": "edc85fbb7a2c"
   },
   "XAUUSD": {
-   "last_h1_bar": "2026-12-24 04:00:00+00:00",
+   "last_h1_bar": "2026-12-24 16:30:00+00:00",
    "ml_skill": 0.0,
    "ml_oof": {
-    "mean_auc": 0.5433,
-    "mean_brier": 0.2883
+    "mean_auc": 0.5526,
+    "mean_brier": 0.2868
    },
    "data_health": {
     "symbol": "XAUUSD",
     "completed_only": true,
     "errors": [],
-    "h1_bars": 13745,
-    "dropped_incomplete_h1": 0,
-    "last_h1_bar": "2026-12-24 04:00:00+00:00",
+    "h1_bars": 13668,
+    "dropped_incomplete_h1": 1,
+    "last_h1_bar": "2026-12-24 16:30:00+00:00",
     "peer_ok": true,
     "peer_ticker": "SI=F",
     "macro_ok": true,
@@ -83,7 +83,7 @@
      "structural_long"
     ]
    },
-   "input_hash": "2e5f596b8d4c"
+   "input_hash": "b81ad3ec08d9"
   }
  },
  "veto_audit": {

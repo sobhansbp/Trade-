@@ -38,8 +38,8 @@
     "risk_frac": 0.0025,
     "partial": false,
     "realized": 0.0,
-    "bars_held": 0,
-    "last_bar": "2026-12-25 07:00:00+00:00"
+    "bars_held": 1,
+    "last_bar": "2026-12-25 22:00:00+00:00"
    }
   },
   "last_signal_bar": {

@@ -1,7 +1,7 @@
 {
- "updated": "2026-12-27T18:29:48+00:00",
+ "updated": "2026-12-27T22:52:47+00:00",
  "strategy_version": "2.1",
- "market_open": false,
+ "market_open": true,
  "symbols": {
   "EURUSD": {
    "last_h1_bar": "2026-12-25 22:00:00+00:00",

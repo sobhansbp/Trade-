@@ -20,8 +20,8 @@
     "risk_frac": 0.005,
     "partial": false,
     "realized": 0.0,
-    "bars_held": 0,
-    "last_bar": "2027-01-01 04:00:00+00:00"
+    "bars_held": 1,
+    "last_bar": "2027-01-01 22:00:00+00:00"
    }
   },
   "last_signal_bar": {
